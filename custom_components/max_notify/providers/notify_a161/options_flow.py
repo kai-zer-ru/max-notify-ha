@@ -80,7 +80,7 @@ async def async_step_init_notify(
                 flow.hass, flow.hass.config.language, "options", [DOMAIN]
             )
         except Exception:
-            pass
+            get_logger().debug("Не удалось загрузить переводы опций", exc_info=True)
     if user_input is not None:
         trans = await async_selector_translations(flow.hass)
         msg_fmt_keys = message_format_keys(caps)

@@ -22,7 +22,7 @@ except ImportError:
     ConfigSubentryFlow = Any  # type: ignore[misc,assignment]
 
 from .api import validate_token
-from .flow_selectors import _SENSITIVE_TEXT_SELECTOR
+from .flow_selectors import _SENSITIVE_TEXT_SELECTOR, _WEBHOOK_SECRET_SELECTOR
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_INTEGRATION_TYPE,
@@ -130,6 +130,13 @@ class MaxNotifyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._integration_type or INTEGRATION_TYPE_OFFICIAL
         )
 
+    async def _run_config_setup_step(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> FlowResult:
+        return await self._wizard_provider().async_config_setup_step(
+            self, step_id, user_input
+        )
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Точка входа: тип интеграции, затем соответствующий сценарий."""
         if not HAS_CONFIG_SUBENTRY:
@@ -164,93 +171,67 @@ class MaxNotifyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_notify_info(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "notify_info", user_input
-        )
+        return await self._run_config_setup_step("notify_info", user_input)
 
     async def async_step_notify_user(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "notify_user", user_input
-        )
+        return await self._run_config_setup_step("notify_user", user_input)
 
     async def async_step_notify_receive_mode(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "notify_receive_mode", user_input
-        )
+        return await self._run_config_setup_step("notify_receive_mode", user_input)
 
     async def async_step_notify_recipient(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "notify_recipient", user_input
-        )
+        return await self._run_config_setup_step("notify_recipient", user_input)
 
     async def async_step_webhook_secret(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "webhook_secret", user_input
-        )
+        return await self._run_config_setup_step("webhook_secret", user_input)
 
     async def async_step_updates_interval(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "updates_interval", user_input
-        )
+        return await self._run_config_setup_step("updates_interval", user_input)
 
     async def async_step_receive_options_menu(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "receive_options_menu", user_input
-        )
+        return await self._run_config_setup_step("receive_options_menu", user_input)
 
     async def async_step_add_button(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "add_button", user_input
-        )
+        return await self._run_config_setup_step("add_button", user_input)
 
     async def async_step_remove_button(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "remove_button", user_input
-        )
+        return await self._run_config_setup_step("remove_button", user_input)
 
     async def async_step_commands_menu(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "commands_menu", user_input
-        )
+        return await self._run_config_setup_step("commands_menu", user_input)
 
     async def async_step_add_command(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "add_command", user_input
-        )
+        return await self._run_config_setup_step("add_command", user_input)
 
     async def async_step_remove_command(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "remove_command", user_input
-        )
+        return await self._run_config_setup_step("remove_command", user_input)
 
     async def async_step_recipient(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await self._wizard_provider().async_config_setup_step(
-            self, "recipient", user_input
-        )
+        return await self._run_config_setup_step("recipient", user_input)
 
     async def _schema_token_async(
         self, user_input: dict[str, Any] | None = None
@@ -392,42 +373,12 @@ class MaxNotifyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             suggested,
         )
 
-    def _schema_token(self):
-        """Синхронный fallback: сырые ключи (если async-схема не используется)."""
-        return self.add_suggested_values_to_schema(
-            vol.Schema(
-                {
-                    vol.Required(CONF_ACCESS_TOKEN): _SENSITIVE_TEXT_SELECTOR,
-                    vol.Optional(CONF_MESSAGE_FORMAT, default="text"): vol.In(
-                        ["text", "markdown", "html"]
-                    ),
-                    vol.Required(CONF_RECEIVE_MODE, default=RECEIVE_MODE_SEND_ONLY): vol.In(
-                        [
-                            RECEIVE_MODE_SEND_ONLY,
-                            RECEIVE_MODE_LONG_POLLING,
-                            RECEIVE_MODE_WEBHOOK,
-                        ],
-                    ),
-                }
-            ),
-            {
-                CONF_ACCESS_TOKEN: self._token or "",
-                CONF_MESSAGE_FORMAT: self._message_format,
-                CONF_RECEIVE_MODE: self._receive_mode or RECEIVE_MODE_SEND_ONLY,
-            },
-        )
-
     def _schema_webhook_secret(self):
-        """Поток добавления: опциональный секрет WebHook перед кнопками клавиатуры."""
-        return self.add_suggested_values_to_schema(
-            vol.Schema(
-                {
-                    vol.Optional(CONF_WEBHOOK_SECRET, default=""): _SENSITIVE_TEXT_SELECTOR,
-                }
-            ),
+        """Поток добавления: секрет WebHook (пустое поле — сгенерировать)."""
+        return vol.Schema(
             {
-                CONF_WEBHOOK_SECRET: self._webhook_secret,
-            },
+                vol.Optional(CONF_WEBHOOK_SECRET, default=""): _WEBHOOK_SECRET_SELECTOR,
+            }
         )
 
     async def async_step_reconfigure(
@@ -582,6 +533,13 @@ class MaxNotifyOptionsFlow(OptionsFlow):
         # Нельзя читать config_entry в __init__ (HA: «not available during initialisation»).
         self._pending_updates_interval: int | None = None
 
+    async def _run_options_flow_step(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> FlowResult:
+        return await get_provider(self.config_entry).async_options_flow_step(
+            self, step_id, user_input
+        )
+
     def _effective_pending_updates_interval(self) -> int:
         """Черновик интервала polling или значение из опций / дефолт провайдера."""
         if self._pending_updates_interval is not None:
@@ -598,93 +556,67 @@ class MaxNotifyOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "init", user_input
-        )
+        return await self._run_options_flow_step("init", user_input)
 
     async def async_step_webhook_secret(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "webhook_secret", user_input
-        )
+        return await self._run_options_flow_step("webhook_secret", user_input)
 
     async def async_step_init_notify(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "init_notify", user_input
-        )
+        return await self._run_options_flow_step("init_notify", user_input)
 
     async def async_step_updates_interval(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "updates_interval", user_input
-        )
+        return await self._run_options_flow_step("updates_interval", user_input)
 
     async def async_step_buttons_menu(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "buttons_menu", user_input
-        )
+        return await self._run_options_flow_step("buttons_menu", user_input)
 
     async def async_step_opt_add_button(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_add_button", user_input
-        )
+        return await self._run_options_flow_step("opt_add_button", user_input)
 
     async def async_step_opt_remove_button(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_remove_button", user_input
-        )
+        return await self._run_options_flow_step("opt_remove_button", user_input)
 
     async def async_step_opt_edit_button(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_edit_button", user_input
-        )
+        return await self._run_options_flow_step("opt_edit_button", user_input)
 
     async def async_step_opt_edit_button_edit(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_edit_button_edit", user_input
-        )
+        return await self._run_options_flow_step("opt_edit_button_edit", user_input)
 
     async def async_step_commands_menu(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "commands_menu", user_input
-        )
+        return await self._run_options_flow_step("commands_menu", user_input)
 
     async def async_step_opt_add_command(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_add_command", user_input
-        )
+        return await self._run_options_flow_step("opt_add_command", user_input)
 
     async def async_step_opt_remove_command(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_remove_command", user_input
-        )
+        return await self._run_options_flow_step("opt_remove_command", user_input)
 
     async def async_step_opt_next(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        return await get_provider(self.config_entry).async_options_flow_step(
-            self, "opt_next", user_input
-        )
+        return await self._run_options_flow_step("opt_next", user_input)
 
     async def _async_get_init_receive_mode_key(
         self,
@@ -787,11 +719,7 @@ class MaxNotifyOptionsFlow(OptionsFlow):
         trans = await async_selector_translations(self.hass)
         entry_prov = get_provider(entry)
         msg_step_logical = entry_prov.options_init_step_id()
-        msg_fmt_keys = ["text", "markdown", "html"]
-        if entry_prov.options_use_compact_receive_mode_init_branch():
-            caps = getattr(self, "_a161_remote_caps", None)
-            if caps is not None and hasattr(caps, "available_message_formats"):
-                msg_fmt_keys = list(caps.available_message_formats())
+        msg_fmt_keys = list(entry_prov.options_init_message_format_keys(self))
         msg_fmt_labels = get_option_labels(
             trans,
             "options",
@@ -843,13 +771,8 @@ class MaxNotifyOptionsFlow(OptionsFlow):
                 CONF_RECEIVE_MODE: recv_labels.get(eff_recv, recv_list[0]),
             }
         if entry_prov.options_use_compact_receive_mode_init_branch():
-            caps = getattr(self, "_a161_remote_caps", None)
-            ws_avail = bool(
-                caps is not None and getattr(caps, "websocket_enabled", lambda: False)()
-            )
-            polling_avail = bool(
-                caps is None
-                or getattr(caps, "polling_enabled", lambda: True)()
+            ws_avail, polling_avail = (
+                entry_prov.options_compact_websocket_and_polling_available(self)
             )
             recv_keys_compact = entry_prov.config_flow_receive_mode_keys_options_compact(
                 websocket_available=ws_avail,
@@ -907,41 +830,3 @@ class MaxNotifyOptionsFlow(OptionsFlow):
             vol.Required(CONF_RECEIVE_MODE, default=recv_list[0]): vol.In(recv_list),
         }
         return self.add_suggested_values_to_schema(vol.Schema(schema_fields), suggested)
-
-    def _schema(
-        self,
-        entry: ConfigEntry,
-        user_input: dict[str, Any] | None = None,
-    ):
-        """Синхронный fallback-схема (сырые ключи). Для формы init использовать _schema_init_async."""
-        options = entry.options or {}
-        if user_input is not None:
-            suggested = {
-                CONF_ACCESS_TOKEN: user_input.get(CONF_ACCESS_TOKEN, ""),
-                CONF_MESSAGE_FORMAT: user_input.get(CONF_MESSAGE_FORMAT, "text"),
-                CONF_RECEIVE_MODE: user_input.get(CONF_RECEIVE_MODE, RECEIVE_MODE_SEND_ONLY),
-            }
-        else:
-            suggested = {
-                CONF_ACCESS_TOKEN: "",
-                CONF_MESSAGE_FORMAT: entry.data.get(CONF_MESSAGE_FORMAT, "text"),
-                CONF_RECEIVE_MODE: options.get(CONF_RECEIVE_MODE, RECEIVE_MODE_SEND_ONLY),
-            }
-        return self.add_suggested_values_to_schema(
-            vol.Schema(
-                {
-                    vol.Optional(CONF_ACCESS_TOKEN, default=""): _SENSITIVE_TEXT_SELECTOR,
-                    vol.Optional(CONF_MESSAGE_FORMAT, default="text"): vol.In(
-                        ["text", "markdown", "html"]
-                    ),
-                    vol.Required(CONF_RECEIVE_MODE, default=RECEIVE_MODE_SEND_ONLY): vol.In(
-                        [
-                            RECEIVE_MODE_SEND_ONLY,
-                            RECEIVE_MODE_LONG_POLLING,
-                            RECEIVE_MODE_WEBHOOK,
-                        ]
-                    ),
-                }
-            ),
-            suggested,
-        )

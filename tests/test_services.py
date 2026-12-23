@@ -598,3 +598,52 @@ async def test_send_photo_always_materializes_url_before_send(
         assert call.args[3] == local_path
         assert call.kwargs["file_paths_or_urls"] == [local_path]
     mock_cleanup.assert_called_once_with([local_path])
+
+
+def test_sanitize_service_data_redacts_url_password() -> None:
+    from custom_components.max_notify.const import CONF_URL_AUTH_PASSWORD
+    from custom_components.max_notify.services import _sanitize_service_data_for_log
+
+    out = _sanitize_service_data_for_log(
+        {
+            "file": "https://cam:s3cret@192.168.1.10/snap.jpg",
+            CONF_URL_AUTH_PASSWORD: "hunter2",
+            "message": "ok",
+        }
+    )
+    assert "s3cret" not in str(out)
+    assert "hunter2" not in str(out)
+    assert out["file"] == "https://192.168.1.10/snap.jpg"
+    assert out[CONF_URL_AUTH_PASSWORD] == "***"
+    assert out["message"] == "ok"
+
+
+def test_normalize_url_auth_keeps_password_spaces() -> None:
+    from custom_components.max_notify.const import (
+        CONF_URL_AUTH_LOGIN,
+        CONF_URL_AUTH_PASSWORD,
+        CONF_URL_AUTH_TOKEN,
+        CONF_URL_AUTH_TYPE,
+    )
+    from custom_components.max_notify.services import _normalize_url_auth_data
+
+    auth_type, login, password, token = _normalize_url_auth_data(
+        {
+            CONF_URL_AUTH_TYPE: "basic",
+            CONF_URL_AUTH_LOGIN: "cam",
+            CONF_URL_AUTH_PASSWORD: " pass with space ",
+        },
+        "https://example.com/a.jpg",
+    )
+    assert auth_type == "basic"
+    assert login == "cam"
+    assert password == " pass with space "
+
+    _, _, _, token = _normalize_url_auth_data(
+        {
+            CONF_URL_AUTH_TYPE: "bearer",
+            CONF_URL_AUTH_TOKEN: " tok ",
+        },
+        "https://example.com/a.jpg",
+    )
+    assert token == " tok "

@@ -21,6 +21,13 @@ _SENSITIVE_TEXT_SELECTOR = selector.TextSelector(
     )
 )
 
+_WEBHOOK_SECRET_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(
+        type=selector.TextSelectorType.PASSWORD,
+        autocomplete="new-password",
+    )
+)
+
 
 def _remove_buttons_selector(options: list[str]) -> selector.SelectSelector:
     """Выпадающий множественный выбор для удаления кнопок."""

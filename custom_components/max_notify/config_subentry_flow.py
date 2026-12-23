@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .log import get_logger
-import logging
 from typing import Any
 
 import voluptuous as vol
@@ -11,7 +10,7 @@ from homeassistant.config_entries import ConfigSubentryFlow
 from homeassistant.data_entry_flow import FlowResult
 
 from .const import CONF_INTEGRATION_TYPE, CONF_RECIPIENT_ID, SUBENTRY_TYPE_RECIPIENT
-from .providers.registry import get_provider
+from .providers.registry import get_capabilities, get_provider
 from .services import register_send_message_service
 
 _LOGGER = get_logger()
@@ -74,14 +73,7 @@ class MaxNotifyRecipientSubentryFlow(ConfigSubentryFlow):
             else:
                 rid_err = prov.config_flow_recipient_id_error(n)
                 if rid_err is None and n < 0:
-                    from .providers.notify_a161.remote_capabilities import (
-                        resolve_remote_capabilities,
-                    )
-                    from .providers.entry_kind import entry_matches_notify_a161
-
-                    if entry_matches_notify_a161(entry) and not resolve_remote_capabilities(
-                        self.hass, entry
-                    ).supports_groups:
+                    if not get_capabilities(entry, self.hass).supports_group_chats:
                         rid_err = "group_chats_not_supported"
                 if rid_err:
                     errors["base"] = rid_err

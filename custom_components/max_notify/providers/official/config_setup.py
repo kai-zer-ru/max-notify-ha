@@ -45,6 +45,7 @@ from ...webhook import (
     async_clear_subscriptions_for_long_polling,
     webhook_receive_available,
 )
+from ...webhook_secret import generate_webhook_secret, webhook_secret_is_usable
 
 try:
     from homeassistant.config_entries import ConfigSubentryData
@@ -76,7 +77,7 @@ async def async_step_user_official(
                 flow.hass, flow.hass.config.language, "config", [DOMAIN]
             )
         except Exception:
-            pass
+            _LOGGER.debug("Не удалось загрузить переводы мастера", exc_info=True)
     if user_input is not None:
         flow._token = user_input[CONF_ACCESS_TOKEN].strip()
         trans = await async_selector_translations(flow.hass)
@@ -225,9 +226,15 @@ async def async_step_recipient(
                 "title": title,
                 "unique_id": unique_id,
             }
+            webhook_secret = flow._webhook_secret
+            if (
+                flow._receive_mode == RECEIVE_MODE_WEBHOOK
+                and not webhook_secret_is_usable(webhook_secret)
+            ):
+                webhook_secret = generate_webhook_secret()
             options = {
                 CONF_RECEIVE_MODE: flow._receive_mode,
-                CONF_WEBHOOK_SECRET: flow._webhook_secret,
+                CONF_WEBHOOK_SECRET: webhook_secret,
                 CONF_BUTTONS: flow._buttons_rows,
                 CONF_COMMANDS: flow._commands,
                 CONF_UPDATES_INTERVAL: flow._updates_interval,

@@ -196,3 +196,28 @@ async def test_prepare_migrates_short_polling_to_long_polling(
         await prov.async_prepare_entry_for_receive(hass, mock_config_entry)
 
     assert mock_config_entry.options[CONF_RECEIVE_MODE] == RECEIVE_MODE_LONG_POLLING
+
+
+def test_ws_debug_connect_masks_token() -> None:
+    from custom_components.max_notify.providers.notify_a161.websocket import (
+        _format_ws_debug_connect,
+    )
+
+    caps = default_remote_capabilities()
+    token = "super-secret-token-value"
+    cmd = _format_ws_debug_connect("wss://example.test/ws", token, caps)
+    assert token not in cmd
+    assert "****" in cmd
+
+
+def test_websocket_override_kept_as_configured(mock_config_entry) -> None:
+    from custom_components.max_notify.providers.notify_a161.const import (
+        CONF_A161_WEBSOCKET_URL,
+    )
+    from custom_components.max_notify.providers.notify_a161.websocket import (
+        resolve_websocket_url,
+    )
+
+    caps = default_remote_capabilities()
+    mock_config_entry.options = {CONF_A161_WEBSOCKET_URL: "ws://local.example/ws"}
+    assert resolve_websocket_url(mock_config_entry, caps) == "ws://local.example/ws"

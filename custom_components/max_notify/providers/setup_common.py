@@ -20,6 +20,8 @@ from ..const import (
     CONF_WEBHOOK_SECRET,
     DOMAIN,
     RECEIVE_MODE_LONG_POLLING,
+    WEBHOOK_SECRET_MAX_LENGTH,
+    WEBHOOK_SECRET_MIN_LENGTH,
 )
 from ..flow_selectors import _remove_buttons_selector
 from ..flow_ui import async_keyboard_menu_intro
@@ -30,6 +32,7 @@ from ..translations import (
     get_option_labels,
     get_receive_mode_title,
 )
+from ..webhook_secret import generate_webhook_secret, webhook_secret_is_usable
 
 if TYPE_CHECKING:
     from homeassistant.data_entry_flow import FlowResult
@@ -63,11 +66,25 @@ async def async_run_primary_config_shared_step(
 async def async_step_webhook_secret_setup(
     flow: Any, user_input: dict[str, Any] | None
 ) -> FlowResult:
-    """WebHook: опциональный секрет. Long Polling — сразу к меню клавиатуры (первичная настройка)."""
+    """WebHook: секрет. Пустое поле — сгенерировать при регистрации. Long Polling — к клавиатуре."""
     if flow._receive_mode == RECEIVE_MODE_LONG_POLLING:
         return await flow.async_step_receive_options_menu(None)
     if user_input is not None:
-        flow._webhook_secret = (user_input.get(CONF_WEBHOOK_SECRET) or "").strip()
+        raw = (user_input.get(CONF_WEBHOOK_SECRET) or "").strip()
+        if raw and not webhook_secret_is_usable(raw):
+            return flow.async_show_form(
+                step_id="webhook_secret",
+                data_schema=flow._schema_webhook_secret(),
+                errors={"base": "webhook_secret_invalid_length"},
+                description_placeholders={
+                    "receive_mode": await get_receive_mode_title(
+                        flow.hass, flow._receive_mode
+                    ),
+                    "secret_min": str(WEBHOOK_SECRET_MIN_LENGTH),
+                    "secret_max": str(WEBHOOK_SECRET_MAX_LENGTH),
+                },
+            )
+        flow._webhook_secret = raw or generate_webhook_secret()
         _LOGGER.debug(
             "async_step_webhook_secret: длина_секрета=%s",
             len(flow._webhook_secret),

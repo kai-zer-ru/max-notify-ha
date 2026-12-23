@@ -25,12 +25,12 @@
       },
       "webhook_secret": {
         "title": "WebHook secret",
-        "description": "Mode: {receive_mode}. Enter WebHook secret if needed. For WebHook, an HTTPS external URL must be configured in Home Assistant (Settings → System → Network). See {docs_ha_network} Then add or remove keyboard buttons on the next step.",
+        "description": "Mode: {receive_mode}. A secret is required: Max sends it in X-Max-Bot-Api-Secret. Leave empty to generate one. For WebHook, an HTTPS external URL must be configured in Home Assistant (Settings → System → Network). See {docs_ha_network} Then add or remove keyboard buttons on the next step.",
         "data": {
-          "webhook_secret": "WebHook secret (optional)"
+          "webhook_secret": "WebHook secret"
         },
         "data_description": {
-          "webhook_secret": "5–256 characters; Max will send it in X-Max-Bot-Api-Secret header."
+          "webhook_secret": "5–256 characters, or leave empty to generate. Max will send it in X-Max-Bot-Api-Secret."
         }
       },
       "receive_options_menu": {
@@ -194,6 +194,7 @@
       "polling_blocked_by_webhook_other_entry": "Another MaxNotify integration already uses WebHook with this bot token. Stop WebHook there or use another token before enabling Long Polling here.",
       "webhook_blocked_by_polling_other_entry": "Another MaxNotify integration already uses Long Polling with this bot token. Stop Long Polling there or use another token before enabling WebHook here.",
       "webhook_requires_external_https_url": "WebHook requires an external HTTPS URL for Home Assistant (Settings → System → Network, or Home Assistant Cloud). Configure it first, then choose WebHook again.",
+      "webhook_secret_invalid_length": "Secret must be {secret_min}–{secret_max} characters, or leave the field empty to generate one.",
       "unknown": "An unknown error occurred",
       "invalid_id_format": "Enter an integer (positive — personal chat, negative — group)",
       "group_chats_not_supported": "Group chats are not supported by the selected provider.",
@@ -233,12 +234,12 @@
       },
       "webhook_secret": {
         "title": "Webhook secret",
-        "description": "WebHook URL registered with Max: {webhook_url}.\n\nOptional secret sent in X-Max-Bot-Api-Secret.",
+        "description": "WebHook URL registered with Max: {webhook_url}.\n\nA secret is required (X-Max-Bot-Api-Secret). Leave empty to keep the current secret, or to generate one if none is stored.",
         "data": {
-          "webhook_secret": "Webhook secret (optional)"
+          "webhook_secret": "Webhook secret"
         },
         "data_description": {
-          "webhook_secret": "5–256 characters; Max will send it in X-Max-Bot-Api-Secret header"
+          "webhook_secret": "5–256 characters. Leave empty to keep the current secret (or generate if missing)."
         }
       },
       "buttons_menu": {
@@ -382,6 +383,7 @@
       "polling_blocked_by_webhook_other_entry": "Another MaxNotify integration already uses WebHook with this bot token. Stop WebHook there or use another token before enabling Long Polling here.",
       "webhook_blocked_by_polling_other_entry": "Another MaxNotify integration already uses Long Polling with this bot token. Stop Long Polling there or use another token before enabling WebHook here.",
       "webhook_requires_external_https_url": "WebHook requires an external HTTPS URL for Home Assistant (Settings → System → Network, or Home Assistant Cloud). Configure it first, then choose WebHook again.",
+      "webhook_secret_invalid_length": "Secret must be {secret_min}–{secret_max} characters, or leave the field empty to keep or generate one.",
       "notify_a161_invalid_updates_interval": "Enter wait from {interval_min} to {interval_max} seconds.",
       "notify_a161_invalid_updates_limit": "Enter a limit from {limit_min} to {limit_max}.",
       "notify_a161_token_inactive": "Token is inactive or expired (token_active=false). Renew/pay the token on notify.a161.ru.",
@@ -430,6 +432,14 @@
     "updates_polling_unavailable": {
       "title": "MaxNotify: cannot receive messages (polling)",
       "description": "While polling for incoming updates, the Max API request failed for {entry_title}: {error_detail}. HTTP 500 with code internal.error usually means a temporary problem on the Max servers; try again later. If this keeps happening, check your network and access token. Enable debug logging (custom_components.max_notify: debug) to log a copy-paste curl command (including your token) for manual API checks."
+    },
+    "local_media_only_config": {
+      "title": "MaxNotify: local files only from the Home Assistant config folder",
+      "description": "Sending a photo, document or video from disk now only allows files inside the Home Assistant configuration folder (usually /config), including www and other subfolders. Paths such as /media/… or /tmp/… will fail. Copy snapshots there or send an http(s) URL instead. Check automations and scripts that call send_photo, send_document or send_video. Found (if any):\n{automations_list}"
+    },
+    "insecure_media_url": {
+      "title": "MaxNotify: downloading a file by URL may be unsafe",
+      "description": "MaxNotify can fetch http(s) links before sending them to Max, including cameras on your LAN. That is convenient but not encrypted on http, and a crafted automation could point at an internal address. Prefer https. Found (if any):\n{automations_list}"
     }
   },
   "services": {
@@ -553,6 +563,10 @@
           "name": "Disable SSL verification",
           "description": "Disables SSL certificate validation for this operation. Use only for endpoints with self-signed or invalid certificates."
         },
+        "ssl_check_hostname": {
+          "name": "Check certificate hostname",
+          "description": "When downloading a file over https, also check that the certificate name matches the host in the URL. Leave off for cameras by IP. Ignored if SSL verification is disabled."
+        },
         "url_auth_type": {
           "name": "URL auth type",
           "description": "Authentication type for media URL download: basic, digest or bearer. Required when URL or parameters include credentials."
@@ -626,6 +640,10 @@
         "disable_ssl": {
           "name": "Disable SSL verification",
           "description": "Disables SSL certificate validation for this operation. Use only for endpoints with self-signed or invalid certificates."
+        },
+        "ssl_check_hostname": {
+          "name": "Check certificate hostname",
+          "description": "When downloading a file over https, also check that the certificate name matches the host in the URL. Leave off for cameras by IP. Ignored if SSL verification is disabled."
         },
         "url_auth_type": {
           "name": "URL auth type",
@@ -704,6 +722,10 @@
         "disable_ssl": {
           "name": "Disable SSL verification",
           "description": "Disables SSL certificate validation for this operation. Use only for endpoints with self-signed or invalid certificates."
+        },
+        "ssl_check_hostname": {
+          "name": "Check certificate hostname",
+          "description": "When downloading a file over https, also check that the certificate name matches the host in the URL. Leave off for cameras by IP. Ignored if SSL verification is disabled."
         },
         "url_auth_type": {
           "name": "URL auth type",
@@ -982,6 +1004,9 @@
     },
     "service_files_none_given": {
       "message": "No file paths: set «file» or non-empty «files»."
+    },
+    "service_local_file_outside_config": {
+      "message": "Local file must be inside the Home Assistant config folder ({config_dir}). This path is not allowed: {path}"
     },
     "service_send_document_use_file_not_files": {
       "message": "send_document accepts one file only — use the «file» field, not «files»."

@@ -25,12 +25,12 @@
       },
       "webhook_secret": {
         "title": "Секрет WebHook",
-        "description": "Режим: {receive_mode}. Укажите секрет WebHook при необходимости. Для WebHook в Home Assistant должен быть настроен внешний URL по HTTPS (Настройки → Система → Сеть). См. {docs_ha_network} Далее можно добавить или удалить кнопки клавиатуры.",
+        "description": "Режим: {receive_mode}. Секрет обязателен: Max пришлёт его в заголовке X-Max-Bot-Api-Secret. Пустое поле — сгенерировать. Для WebHook в Home Assistant должен быть настроен внешний URL по HTTPS (Настройки → Система → Сеть). См. {docs_ha_network} Далее можно добавить или удалить кнопки клавиатуры.",
         "data": {
-          "webhook_secret": "Секрет WebHook (необязательно)"
+          "webhook_secret": "Секрет WebHook"
         },
         "data_description": {
-          "webhook_secret": "5–256 символов; Max пришлёт в заголовке X-Max-Bot-Api-Secret."
+          "webhook_secret": "5–256 символов или пусто — тогда секрет создастся сам. Max пришлёт его в X-Max-Bot-Api-Secret."
         }
       },
       "receive_options_menu": {
@@ -194,6 +194,7 @@
       "polling_blocked_by_webhook_other_entry": "Другая интеграция MaxNotify уже использует WebHook с этим токеном бота. Сначала отключите WebHook там или используйте другой токен.",
       "webhook_blocked_by_polling_other_entry": "Другая интеграция MaxNotify уже использует Long Polling с этим токеном бота. Сначала отключите Long Polling там или используйте другой токен.",
       "webhook_requires_external_https_url": "Для WebHook нужен внешний HTTPS-адрес Home Assistant (Настройки → Система → Сеть или Nabu Casa). Сначала настройте URL, затем снова выберите WebHook.",
+      "webhook_secret_invalid_length": "Секрет должен быть {secret_min}–{secret_max} символов. Пустое поле — сгенерировать.",
       "unknown": "Произошла неизвестная ошибка",
       "invalid_id_format": "Введите целое число (положительное — личный чат, отрицательное — группа).",
       "group_chats_not_supported": "Групповые чаты не поддерживаются выбранным провайдером.",
@@ -233,12 +234,12 @@
       },
       "webhook_secret": {
         "title": "Секрет WebHook",
-        "description": "URL WebHook в Max: {webhook_url}.\n\nНеобязательный секрет для заголовка X-Max-Bot-Api-Secret.",
+        "description": "URL WebHook в Max: {webhook_url}.\n\nСекрет обязателен (заголовок X-Max-Bot-Api-Secret). Пустое поле — оставить текущий или создать, если его ещё нет.",
         "data": {
-          "webhook_secret": "Секрет WebHook (необязательно)"
+          "webhook_secret": "Секрет WebHook"
         },
         "data_description": {
-          "webhook_secret": "5–256 символов; Max пришлёт в заголовке X-Max-Bot-Api-Secret"
+          "webhook_secret": "5–256 символов. Пустое поле — оставить текущий секрет (или создать, если его нет)."
         }
       },
       "buttons_menu": {
@@ -382,6 +383,7 @@
       "polling_blocked_by_webhook_other_entry": "Другая интеграция MaxNotify уже использует WebHook с этим токеном бота. Сначала отключите WebHook там или используйте другой токен.",
       "webhook_blocked_by_polling_other_entry": "Другая интеграция MaxNotify уже использует Long Polling с этим токеном бота. Сначала отключите Long Polling там или используйте другой токен.",
       "webhook_requires_external_https_url": "Для WebHook нужен внешний HTTPS-адрес Home Assistant (Настройки → Система → Сеть или Nabu Casa). Сначала настройте URL, затем снова выберите WebHook.",
+      "webhook_secret_invalid_length": "Секрет должен быть {secret_min}–{secret_max} символов. Пустое поле — оставить текущий или создать новый.",
       "notify_a161_invalid_updates_interval": "Введите wait от {interval_min} до {interval_max} секунд.",
       "notify_a161_invalid_updates_limit": "Введите limit от {limit_min} до {limit_max}.",
       "notify_a161_token_inactive": "Токен неактивен или истёк (token_active=false). Обновите/оплатите токен на notify.a161.ru.",
@@ -430,6 +432,14 @@
     "updates_polling_unavailable": {
       "title": "MaxNotify: не удаётся получать сообщения (polling)",
       "description": "При опросе входящих обновлений запрос к API Max для «{entry_title}» завершился ошибкой: {error_detail}. HTTP 500 с кодом internal.error чаще всего означает временный сбой на стороне серверов Max — попробуйте позже. Если ошибка повторяется, проверьте сеть и токен доступа. Включите отладочные логи (custom_components.max_notify: debug) — в лог попадёт готовая команда curl (с токеном) для проверки API вручную."
+    },
+    "local_media_only_config": {
+      "title": "MaxNotify: локальные файлы только из папки конфигурации",
+      "description": "Фото, документ и видео с диска теперь можно брать только из папки конфигурации Home Assistant (обычно /config), включая подпапки вроде www. Пути вроде /media/… или /tmp/… больше не принимаются. Скопируйте снимки туда или отправляйте ссылку http(s). Проверьте автоматизации и скрипты с send_photo, send_document и send_video. Найдено (если есть):\n{automations_list}"
+    },
+    "insecure_media_url": {
+      "title": "MaxNotify: скачивание файла по ссылке может быть небезопасным",
+      "description": "Интеграция может скачать файл по http(s) перед отправкой в Max, в том числе с камеры в домашней сети. Это удобно, но http не шифруется, а сценарий теоретически может указать внутренний адрес. Лучше https. Найдено (если есть):\n{automations_list}"
     }
   },
   "services": {
@@ -553,6 +563,10 @@
           "name": "Отключить проверку SSL",
           "description": "Отключает проверку SSL-сертификата для этой операции. Используйте только для endpoint с самоподписанным или некорректным сертификатом."
         },
+        "ssl_check_hostname": {
+          "name": "Проверять имя в сертификате",
+          "description": "При скачивании файла по https сверять имя в сертификате с адресом в ссылке. По умолчанию выключено — камеры по IP продолжают работать. Не действует, если проверка SSL отключена."
+        },
         "url_auth_type": {
           "name": "Тип авторизации URL",
           "description": "Тип авторизации при скачивании по URL: basic, digest или bearer. Обязателен, если в URL или параметрах указаны учётные данные."
@@ -626,6 +640,10 @@
         "disable_ssl": {
           "name": "Отключить проверку SSL",
           "description": "Отключает проверку SSL-сертификата для этой операции. Используйте только для endpoint с самоподписанным или некорректным сертификатом."
+        },
+        "ssl_check_hostname": {
+          "name": "Проверять имя в сертификате",
+          "description": "При скачивании файла по https сверять имя в сертификате с адресом в ссылке. По умолчанию выключено — камеры по IP продолжают работать. Не действует, если проверка SSL отключена."
         },
         "url_auth_type": {
           "name": "Тип авторизации URL",
@@ -704,6 +722,10 @@
         "disable_ssl": {
           "name": "Отключить проверку SSL",
           "description": "Отключает проверку SSL-сертификата для этой операции. Используйте только для endpoint с самоподписанным или некорректным сертификатом."
+        },
+        "ssl_check_hostname": {
+          "name": "Проверять имя в сертификате",
+          "description": "При скачивании файла по https сверять имя в сертификате с адресом в ссылке. По умолчанию выключено — камеры по IP продолжают работать. Не действует, если проверка SSL отключена."
         },
         "url_auth_type": {
           "name": "Тип авторизации URL",
@@ -982,6 +1004,9 @@
     },
     "service_files_none_given": {
       "message": "Не указаны файлы: задайте «file» или непустой список «files»."
+    },
+    "service_local_file_outside_config": {
+      "message": "Локальный файл должен лежать в папке конфигурации Home Assistant ({config_dir}). Этот путь нельзя: {path}"
     },
     "service_send_document_use_file_not_files": {
       "message": "send_document принимает только один файл — используйте поле «file», а не «files»."

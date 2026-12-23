@@ -63,9 +63,15 @@ from ..message_state import (
     set_last_outgoing_message_id,
     set_stored_recipient_id,
 )
+from ..media_security import (
+    LOCAL_FILE_OUTSIDE_CONFIG,
+    TEMP_MEDIA_PREFIX,
+    local_media_path_is_allowed,
+    warn_insecure_media_url,
+)
 from ..outbound_rate import async_acquire_outbound_api_slot
 from .message_payload_builders import (
-    apply_notify_false,
+    apply_notify,
     build_text_message_body,
     inline_keyboard_attachment,
 )
@@ -242,27 +248,27 @@ def _mark_after_send_with_keyboard(hass: HomeAssistant, entry: ConfigEntry) -> N
     get_provider(entry).mark_after_send_with_keyboard(hass, entry)
 
 
-def _request_ssl(disable_ssl: bool) -> bool | None:
-    """Параметр ssl для aiohttp из флага сервиса."""
-    return False if disable_ssl else None
-
-
-def _build_media_download_ssl_context() -> ssl.SSLContext:
-    """Build SSL context for media downloads in a worker thread."""
+def _build_media_download_ssl_context(*, ssl_check_hostname: bool) -> ssl.SSLContext:
+    """SSL для скачивания медиа: цепочка УЦ есть; сверка hostname — opt-in."""
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
+    ctx.check_hostname = ssl_check_hostname
     return ctx
 
 
-async def _media_download_ssl(disable_ssl: bool) -> bool | ssl.SSLContext | None:
-    """TLS только для скачивания медиа по URL (не для исходящего API Max в интеграции).
+async def _media_download_ssl(
+    disable_ssl: bool, *, ssl_check_hostname: bool = False
+) -> bool | ssl.SSLContext | None:
+    """TLS только для скачивания медиа по URL (не для исходящего API с токеном бота).
 
-    По умолчанию: проверяем цепочку до УЦ, но не сверяем имя хоста с SAN (частые частные URL).
-    Полное отключение проверки — только при disable_ssl.
+    По умолчанию как в 2.3.2: проверяем цепочку до УЦ, имя хоста не сверяем
+    (камеры, IP, внутренние имена). Полное отключение — только disable_ssl.
+    Строгая сверка имени — ssl_check_hostname=True.
     """
     if disable_ssl:
         return False
-    return await asyncio.to_thread(_build_media_download_ssl_context)
+    return await asyncio.to_thread(
+        _build_media_download_ssl_context, ssl_check_hostname=ssl_check_hostname
+    )
 
 
 def _api_base_url_for_entry(entry: ConfigEntry) -> str:
@@ -448,6 +454,7 @@ def _download_http_media_digest_requests(
     password: str,
     *,
     disable_ssl: bool,
+    ssl_check_hostname: bool = False,
     timeout_s: int,
 ) -> tuple[int, dict[str, str], bytes]:
     """Скачать URL через requests HTTPDigestAuth (синхронно, для executor)."""
@@ -463,7 +470,15 @@ def _download_http_media_digest_requests(
         )
         return resp.status_code, dict(resp.headers), resp.content
 
-    # Как aiohttp-ветка: цепочка доверия есть, сверка hostname отключена.
+    if ssl_check_hostname:
+        resp = requests.get(
+            url,
+            headers=headers,
+            auth=auth,
+            timeout=timeout_s,
+        )
+        return resp.status_code, dict(resp.headers), resp.content
+
     class _MediaUrlHTTPAdapter(HTTPAdapter):
         def init_poolmanager(self, *args, **kwargs):
             ctx = ssl.create_default_context()
@@ -482,6 +497,7 @@ async def _download_http_media(
     file_url: str,
     *,
     disable_ssl: bool,
+    ssl_check_hostname: bool = False,
     as_document: bool,
     auth_type: str | None = None,
     auth_login: str | None = None,
@@ -502,7 +518,9 @@ async def _download_http_media(
         auth_password=auth_password,
     )
 
-    download_ssl = await _media_download_ssl(disable_ssl)
+    download_ssl = await _media_download_ssl(
+        disable_ssl, ssl_check_hostname=ssl_check_hostname
+    )
 
     if auth_type is None:
         return await session.get(
@@ -877,7 +895,6 @@ async def _request_upload_url_json_with_retry(
                 url,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=timeout_s),
-                ssl=_request_ssl(disable_ssl),
             ) as resp:
                 text = await resp.text()
                 header_wait = None
@@ -886,12 +903,13 @@ async def _request_upload_url_json_with_retry(
                         hass, entry, resp.headers, kind="upload", size_bytes=size_bytes
                     )
                 if resp.status == 200:
-                    _LOGGER.info(
+                    _LOGGER.debug(
                         "%s HTTP ответ: код=%s тело=%s",
                         op_label,
                         resp.status,
                         text[:500],
                     )
+                    _LOGGER.info("%s HTTP ответ: код=%s", op_label, resp.status)
                     try:
                         parsed = json.loads(text) if text.strip() else {}
                     except json.JSONDecodeError as e:
@@ -955,10 +973,12 @@ async def _async_read_media_body_for_upload(
     url_auth_password: str | None = None,
     url_auth_token: str | None = None,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
 ) -> tuple[bytes, str, str] | None:
     """Скачать по URL или прочитать локальный файл; вернуть (body, content_type, filename)."""
     file_path_or_url = file_path_or_url.strip()
     if file_path_or_url.startswith(("http://", "https://")):
+        warn_insecure_media_url(hass, file_path_or_url)
         sanitized_url, _, _ = _extract_url_auth_source(
             file_path_or_url,
             auth_login=url_auth_login,
@@ -989,6 +1009,7 @@ async def _async_read_media_body_for_upload(
                         source_login,
                         source_password,
                         disable_ssl=disable_ssl,
+                        ssl_check_hostname=ssl_check_hostname,
                         timeout_s=FILE_DOWNLOAD_TIMEOUT,
                     )
                 )
@@ -1033,6 +1054,7 @@ async def _async_read_media_body_for_upload(
                 session,
                 file_path_or_url,
                 disable_ssl=disable_ssl,
+                ssl_check_hostname=ssl_check_hostname,
                 as_document=as_document,
                 auth_type=url_auth_type,
                 auth_login=url_auth_login,
@@ -1097,7 +1119,19 @@ async def _async_read_media_body_for_upload(
             body = await hass.async_add_executor_job(
                 _read_file_bytes, file_path_or_url, hass.config.config_dir
             )
-        except (OSError, ValueError) as e:
+        except ValueError as e:
+            if str(e) == LOCAL_FILE_OUTSIDE_CONFIG:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="service_local_file_outside_config",
+                    translation_placeholders={
+                        "path": file_path_or_url,
+                        "config_dir": str(hass.config.config_dir),
+                    },
+                ) from e
+            _LOGGER.error("Чтение локального файла медиа не удалось: %s", e)
+            return None
+        except OSError as e:
             _LOGGER.error("Чтение локального файла медиа не удалось: %s", e)
             return None
     return body, content_type, filename
@@ -1145,14 +1179,14 @@ async def _post_message_with_retry(
         n = max(n, len(API_REQUEST_RETRY_DELAYS) + 1)
         att_count, att_types = _payload_attachments_summary(payload)
         _LOGGER.info(
-            "Отправка %s: url=%s попыток=%s вложений=%s типы_вложений=%s тело=%s",
+            "Отправка %s: url=%s попыток=%s вложений=%s типы_вложений=%s",
             log_label,
             url,
             n,
             att_count,
             att_types,
-            payload,
         )
+        _LOGGER.debug("Отправка %s тело=%s", log_label, payload)
         for attempt in range(n):
             await async_acquire_outbound_api_slot(hass)
             try:
@@ -1161,7 +1195,6 @@ async def _post_message_with_retry(
                     json=payload,
                     headers={**headers, "Content-Type": "application/json"},
                     timeout=aiohttp.ClientTimeout(total=15),
-                    ssl=_request_ssl(disable_ssl),
                 ) as resp:
                     body = await resp.text()
                     if resp.status < 400:
@@ -1991,8 +2024,7 @@ async def send_message(
                 _normalize_buttons_for_api(buttons or [])
             )
         ]
-    if not notify:
-        apply_notify_false(payload)
+    apply_notify(payload, notify)
 
     headers = _api_headers(entry, token)
     session = async_get_clientsession(hass)
@@ -2087,6 +2119,7 @@ async def _upload_media_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
@@ -2159,6 +2192,7 @@ async def _upload_media_and_send(
                 url_auth_password=url_auth_password,
                 url_auth_token=url_auth_token,
                 disable_ssl=disable_ssl,
+                ssl_check_hostname=ssl_check_hostname,
             )
             if read_out is None:
                 return
@@ -2220,13 +2254,12 @@ async def _upload_media_and_send(
                     data=form,
                     headers=headers,
                     timeout=aiohttp.ClientTimeout(total=120),
-                    ssl=_request_ssl(disable_ssl),
                 ) as resp:
                     upload_body = await resp.text()
-                    _LOGGER.info(
-                        "%s шаг загрузки 2: код=%s тело=%s",
+                    _LOGGER.info("%s шаг загрузки 2: код=%s", prov.label, resp.status)
+                    _LOGGER.debug(
+                        "%s шаг загрузки 2 тело=%s",
                         prov.label,
-                        resp.status,
                         upload_body[:500],
                     )
                     if resp.status >= 400:
@@ -2275,16 +2308,15 @@ async def _upload_media_and_send(
             buttons_api=_normalize_buttons_for_api(buttons) if buttons else None,
             attachment_type=attachment_type,
         )
-        if not notify:
-            apply_notify_false(payload_tp)
+        apply_notify(payload_tp, notify)
         att_count_tp, att_types_tp = _payload_attachments_summary(payload_tp)
         _LOGGER.info(
-            "Собрано тело медиа (сторонний провайдер): провайдер=%s вложений=%s типы=%s тело=%s",
+            "Собрано тело медиа (сторонний провайдер): провайдер=%s вложений=%s типы=%s",
             prov.label,
             att_count_tp,
             att_types_tp,
-            payload_tp,
         )
+        _LOGGER.debug("Собрано тело медиа (сторонний провайдер) payload=%s", payload_tp)
 
         store_rid = _coerce_recipient_id_for_message_store(recipient)
 
@@ -2344,6 +2376,7 @@ async def _upload_media_and_send(
             url_auth_password=url_auth_password,
             url_auth_token=url_auth_token,
             disable_ssl=disable_ssl,
+            ssl_check_hostname=ssl_check_hostname,
         )
         if read_out is None:
             return
@@ -2371,14 +2404,10 @@ async def _upload_media_and_send(
                 data=form,
                 headers=_api_headers(entry, token),
                 timeout=aiohttp.ClientTimeout(total=60),
-                ssl=_request_ssl(disable_ssl),
             ) as resp:
                 upload_body = await resp.text()
-                _LOGGER.info(
-                    "Max API шаг загрузки 2: код=%s тело=%s",
-                    resp.status,
-                    upload_body[:500],
-                )
+                _LOGGER.info("Max API шаг загрузки 2: код=%s", resp.status)
+                _LOGGER.debug("Max API шаг загрузки 2 тело=%s", upload_body[:500])
                 if resp.status >= 400:
                     _LOGGER.error("Загрузка файла в Max API не удалась: код=%s тело=%s", resp.status, upload_body[:300])
                     return
@@ -2415,15 +2444,14 @@ async def _upload_media_and_send(
         buttons_api=_normalize_buttons_for_api(buttons) if buttons else None,
         attachment_type=attachment_type,
     )
-    if not notify:
-        apply_notify_false(payload)
+    apply_notify(payload, notify)
     att_count, att_types = _payload_attachments_summary(payload)
     _LOGGER.info(
-        "Собрано тело медиа (официальный API): вложений=%s типы=%s тело=%s",
+        "Собрано тело медиа (официальный API): вложений=%s типы=%s",
         att_count,
         att_types,
-        payload,
     )
+    _LOGGER.debug("Собрано тело медиа (официальный API) payload=%s", payload)
     store_rid_official = _coerce_recipient_id_for_message_store(recipient)
 
     def _on_success(body: str) -> None:
@@ -2461,6 +2489,7 @@ async def upload_image_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
@@ -2480,6 +2509,7 @@ async def upload_image_and_send(
         count_requests=count_requests,
         notify=notify,
         disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
         url_auth_type=url_auth_type,
         url_auth_login=url_auth_login,
         url_auth_password=url_auth_password,
@@ -2499,6 +2529,7 @@ async def upload_document_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
@@ -2518,6 +2549,7 @@ async def upload_document_and_send(
         count_requests=count_requests,
         notify=notify,
         disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
         url_auth_type=url_auth_type,
         url_auth_login=url_auth_login,
         url_auth_password=url_auth_password,
@@ -2532,6 +2564,7 @@ async def _read_video_body_for_upload(
     file_path_or_url: str,
     *,
     disable_ssl: bool,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None,
     url_auth_login: str | None,
     url_auth_password: str | None,
@@ -2542,6 +2575,7 @@ async def _read_video_body_for_upload(
     content_type = "video/mp4"
     filename = "video.mp4"
     if file_path_or_url.startswith(("http://", "https://")):
+        warn_insecure_media_url(hass, file_path_or_url)
         sanitized_url, _, _ = _extract_url_auth_source(
             file_path_or_url,
             auth_login=url_auth_login,
@@ -2558,6 +2592,7 @@ async def _read_video_body_for_upload(
                         session,
                         file_path_or_url,
                         disable_ssl=disable_ssl,
+                        ssl_check_hostname=ssl_check_hostname,
                         as_document=True,
                         auth_type=url_auth_type,
                         auth_login=url_auth_login,
@@ -2604,8 +2639,22 @@ async def _read_video_body_for_upload(
         if not any(filename.lower().endswith(ext) for ext in _VIDEO_EXT_TO_CONTENT_TYPE):
             filename = "video.mp4"
         try:
-            body = await hass.async_add_executor_job(_read_file_bytes, file_path_or_url, hass.config.config_dir)
-        except (OSError, ValueError) as e:
+            body = await hass.async_add_executor_job(
+                _read_file_bytes, file_path_or_url, hass.config.config_dir
+            )
+        except ValueError as e:
+            if str(e) == LOCAL_FILE_OUTSIDE_CONFIG:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="service_local_file_outside_config",
+                    translation_placeholders={
+                        "path": file_path_or_url,
+                        "config_dir": str(hass.config.config_dir),
+                    },
+                ) from e
+            _LOGGER.error("Чтение файла видео не удалось: %s", e)
+            return None
+        except OSError as e:
             _LOGGER.error("Чтение файла видео не удалось: %s", e)
             return None
     if not body:
@@ -2625,6 +2674,7 @@ async def upload_video_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
@@ -2668,6 +2718,7 @@ async def upload_video_and_send(
             session,
             file_source,
             disable_ssl=disable_ssl,
+            ssl_check_hostname=ssl_check_hostname,
             url_auth_type=url_auth_type,
             url_auth_login=url_auth_login,
             url_auth_password=url_auth_password,
@@ -2743,14 +2794,10 @@ async def upload_video_and_send(
                 data=form,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=UPLOAD_VIDEO_TIMEOUT),
-                ssl=_request_ssl(disable_ssl),
             ) as resp:
                 upload_body = await resp.text()
-                _LOGGER.info(
-                    "Видео шаг загрузки 2: код=%s тело=%s",
-                    resp.status,
-                    upload_body[:500],
-                )
+                _LOGGER.info("Видео шаг загрузки 2: код=%s", resp.status)
+                _LOGGER.debug("Видео шаг загрузки 2 тело=%s", upload_body[:500])
                 if resp.status >= 400:
                     prov.apply_http_rate_limit_headers(
                         hass,
@@ -2782,9 +2829,7 @@ async def upload_video_and_send(
             message_format=msg_format,
             buttons_api=_normalize_buttons_for_api(buttons) if buttons else None,
         )
-        if not notify:
-            apply_notify_false(payload_tp)
-
+        apply_notify(payload_tp, notify)
         def _on_success_third_party_vid(resp_body: str) -> None:
             _store_outgoing_message_id_from_response(
                 hass,
@@ -2819,8 +2864,7 @@ async def upload_video_and_send(
         message_format=msg_format,
         buttons_api=_normalize_buttons_for_api(buttons) if buttons else None,
     )
-    if not notify:
-        apply_notify_false(payload)
+    apply_notify(payload, notify)
 
     def _on_success(body: str) -> None:
         _store_outgoing_message_id_from_response(
@@ -2847,9 +2891,11 @@ async def upload_video_and_send(
 
 
 def _read_file_bytes(path: str, config_dir: str) -> bytes:
+    if not local_media_path_is_allowed(path, config_dir):
+        raise ValueError(LOCAL_FILE_OUTSIDE_CONFIG)
     if not os.path.isabs(path):
         path = os.path.join(config_dir, path)
-    with open(path, "rb") as f:
+    with open(os.path.realpath(path), "rb") as f:
         return f.read()
 
 
@@ -2875,7 +2921,7 @@ def _write_temp_media_file(body: bytes, filename: str) -> str:
         if cleaned:
             suffix = f".{cleaned}"
     with tempfile.NamedTemporaryFile(
-        prefix="max_notify_",
+        prefix=TEMP_MEDIA_PREFIX,
         suffix=suffix,
         delete=False,
     ) as handle:
@@ -2889,6 +2935,7 @@ async def async_materialize_remote_file_sources(
     *,
     media_kind: Literal["image", "file", "video"],
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
@@ -2922,6 +2969,7 @@ async def async_materialize_remote_file_sources(
                     session,
                     source,
                     disable_ssl=disable_ssl,
+                    ssl_check_hostname=ssl_check_hostname,
                     url_auth_type=url_auth_type,
                     url_auth_login=url_auth_login,
                     url_auth_password=url_auth_password,
@@ -2938,6 +2986,7 @@ async def async_materialize_remote_file_sources(
                     url_auth_password=url_auth_password,
                     url_auth_token=url_auth_token,
                     disable_ssl=disable_ssl,
+                    ssl_check_hostname=ssl_check_hostname,
                 )
             if read_out is None:
                 _LOGGER.error(
@@ -2997,8 +3046,7 @@ async def entity_send_plain_message(
     uid, cid = _recipient_to_user_chat(recipient)
     msg_format = entry.data.get(CONF_MESSAGE_FORMAT, "text")
     payload = build_text_message_body(text, msg_format)
-    if not notify:
-        apply_notify_false(payload)
+    apply_notify(payload, notify)
 
     _LOGGER.debug(
         "Отправка текста в Max: запись=%s user_id=%s chat_id=%s формат=%s длина=%s",

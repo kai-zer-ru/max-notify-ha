@@ -21,6 +21,17 @@ def _upload_bucket_name(caps: Any, size_bytes: int | None) -> str:
     return "large"
 
 
+def drop_upload_rate_state(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Убрать upload-бакеты записи при выгрузке."""
+    data = cast(dict[str, Any], hass.data)
+    root = data.get(DOMAIN)
+    if not isinstance(root, dict):
+        return
+    per_entry = root.get(_STATE_KEY)
+    if isinstance(per_entry, dict):
+        per_entry.pop(entry.entry_id, None)
+
+
 def _upload_entry_state(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     data = cast(dict[str, Any], hass.data)
     root = data.setdefault(DOMAIN, {})

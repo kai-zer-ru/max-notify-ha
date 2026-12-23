@@ -94,5 +94,6 @@ def compose_video_message_payload(
     )
 
 
-def apply_notify_false(payload: dict[str, Any]) -> None:
-    payload["notify"] = False
+def apply_notify(payload: dict[str, Any], notify: bool) -> None:
+    """Поле ``notify`` в JSON-теле POST /messages (документация Max)."""
+    payload["notify"] = bool(notify)

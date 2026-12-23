@@ -12,6 +12,7 @@ from .const import (
     CONF_COUNT_REQUESTS,
     CONF_DELETE_DATE,
     CONF_DISABLE_SSL,
+    CONF_SSL_CHECK_HOSTNAME,
     CONF_FILES,
     CONF_RECIPIENT_ID,
     CONF_URL_AUTH_LOGIN,
@@ -140,11 +141,9 @@ SERVICE_SEND_TEXT_TO_ALL_SCHEMA = vol.Schema(
     }
 )
 
-SERVICE_SEND_PHOTO_SCHEMA = vol.All(
-    vol.Schema(
-        {
-        vol.Optional("file"): cv.string,
-        vol.Optional(CONF_FILES): object,
+def _media_target_and_ssl_fields() -> dict:
+    """Общие поля цели, подписи, клавиатуры и SSL для send_photo/document/video."""
+    return {
         vol.Optional("caption"): cv.string,
         vol.Optional("format"): vol.In(["text", "markdown", "html"]),
         vol.Optional(CONF_SEND_KEYBOARD, default=True): cv.boolean,
@@ -155,10 +154,20 @@ SERVICE_SEND_PHOTO_SCHEMA = vol.All(
         vol.Optional(CONF_RECIPIENT_ID): vol.Coerce(int),
         vol.Optional(CONF_COUNT_REQUESTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Optional(CONF_DISABLE_SSL, default=False): cv.boolean,
+        vol.Optional(CONF_SSL_CHECK_HOSTNAME, default=False): cv.boolean,
         vol.Optional(CONF_URL_AUTH_TYPE): vol.In(URL_AUTH_TYPES),
         vol.Optional(CONF_URL_AUTH_LOGIN): cv.string,
         vol.Optional(CONF_URL_AUTH_PASSWORD): cv.string,
         vol.Optional(CONF_URL_AUTH_TOKEN): cv.string,
+    }
+
+
+SERVICE_SEND_PHOTO_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional("file"): cv.string,
+            vol.Optional(CONF_FILES): object,
+            **_media_target_and_ssl_fields(),
         }
     ),
     _validate_file_or_files,
@@ -167,21 +176,8 @@ SERVICE_SEND_PHOTO_SCHEMA = vol.All(
 SERVICE_SEND_DOCUMENT_SCHEMA = vol.All(
     vol.Schema(
         {
-        vol.Required("file"): cv.string,
-        vol.Optional("caption"): cv.string,
-        vol.Optional("format"): vol.In(["text", "markdown", "html"]),
-        vol.Optional(CONF_SEND_KEYBOARD, default=True): cv.boolean,
-        vol.Optional("buttons"): vol.Any(dict, list),
-        vol.Optional("notify", default=True): cv.boolean,
-        vol.Optional(ATTR_ENTITY_ID): vol.All(cv.ensure_list, [cv.entity_id]),
-        vol.Optional(CONF_CONFIG_ENTRY_ID): cv.string,
-        vol.Optional(CONF_RECIPIENT_ID): vol.Coerce(int),
-        vol.Optional(CONF_COUNT_REQUESTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Optional(CONF_DISABLE_SSL, default=False): cv.boolean,
-        vol.Optional(CONF_URL_AUTH_TYPE): vol.In(URL_AUTH_TYPES),
-        vol.Optional(CONF_URL_AUTH_LOGIN): cv.string,
-        vol.Optional(CONF_URL_AUTH_PASSWORD): cv.string,
-        vol.Optional(CONF_URL_AUTH_TOKEN): cv.string,
+            vol.Required("file"): cv.string,
+            **_media_target_and_ssl_fields(),
         }
     ),
     _validate_single_file,
@@ -190,22 +186,9 @@ SERVICE_SEND_DOCUMENT_SCHEMA = vol.All(
 SERVICE_SEND_VIDEO_SCHEMA = vol.All(
     vol.Schema(
         {
-        vol.Optional("file"): cv.string,
-        vol.Optional(CONF_FILES): object,
-        vol.Optional("caption"): cv.string,
-        vol.Optional("format"): vol.In(["text", "markdown", "html"]),
-        vol.Optional(CONF_SEND_KEYBOARD, default=True): cv.boolean,
-        vol.Optional("buttons"): vol.Any(dict, list),
-        vol.Optional("notify", default=True): cv.boolean,
-        vol.Optional(ATTR_ENTITY_ID): vol.All(cv.ensure_list, [cv.entity_id]),
-        vol.Optional(CONF_CONFIG_ENTRY_ID): cv.string,
-        vol.Optional(CONF_RECIPIENT_ID): vol.Coerce(int),
-        vol.Optional(CONF_COUNT_REQUESTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Optional(CONF_DISABLE_SSL, default=False): cv.boolean,
-        vol.Optional(CONF_URL_AUTH_TYPE): vol.In(URL_AUTH_TYPES),
-        vol.Optional(CONF_URL_AUTH_LOGIN): cv.string,
-        vol.Optional(CONF_URL_AUTH_PASSWORD): cv.string,
-        vol.Optional(CONF_URL_AUTH_TOKEN): cv.string,
+            vol.Optional("file"): cv.string,
+            vol.Optional(CONF_FILES): object,
+            **_media_target_and_ssl_fields(),
         }
     ),
     _validate_file_or_files,

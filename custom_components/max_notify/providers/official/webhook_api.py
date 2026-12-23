@@ -16,11 +16,17 @@ from ...const import (
     API_PATH_SUBSCRIPTIONS,
     CONF_ACCESS_TOKEN,
     CONF_RECEIVE_MODE,
-    CONF_WEBHOOK_SECRET,
     RECEIVE_MODE_WEBHOOK,
     UPDATE_MESSAGE_CALLBACK,
     UPDATE_MESSAGE_CREATED,
     WEBHOOK_SECRET_HEADER,
+)
+from ...webhook_secret import (
+    persist_webhook_secret,
+    resolve_secret_for_subscription,
+    stored_webhook_secret,
+    webhook_secret_is_usable,
+    webhook_secrets_match,
 )
 from ...outbound_rate import async_acquire_outbound_api_slot
 from ...updates import async_process_update
@@ -214,9 +220,8 @@ async def async_register_platform_webhook(
         "url": webhook_public_url,
         "update_types": list(provider.update_types_receive),
     }
-    secret = (entry.options or {}).get(CONF_WEBHOOK_SECRET)
-    if secret and len(secret) >= 5:
-        body["secret"] = secret
+    secret = resolve_secret_for_subscription(entry)
+    body["secret"] = secret
 
     api_url = f"{provider.api_base_url}{API_PATH_SUBSCRIPTIONS}"
     headers = {"Authorization": token, "Content-Type": "application/json"}
@@ -238,6 +243,7 @@ async def async_register_platform_webhook(
             if resp.status == 200:
                 data = await resp.json()
                 if data.get("success") is True:
+                    persist_webhook_secret(hass, entry, secret)
                     _LOGGER.info(
                         "WebHook зарегистрирован в Max API: запись=%s url=%s",
                         entry.entry_id,
@@ -320,12 +326,11 @@ async def async_handle_inbound_webhook_post(
     if options.get(CONF_RECEIVE_MODE) != RECEIVE_MODE_WEBHOOK:
         return web.Response(status=404, text="WebHook not enabled")
 
-    secret = options.get(CONF_WEBHOOK_SECRET)
-    if secret:
-        received = request.headers.get(WEBHOOK_SECRET_HEADER)
-        if received != secret:
-            _LOGGER.warning("Неверный секрет WebHook для записи %s", entry.entry_id)
-            return web.Response(status=401, text="unauthorized")
+    secret = stored_webhook_secret(entry)
+    received = request.headers.get(WEBHOOK_SECRET_HEADER)
+    if webhook_secret_is_usable(secret) and not webhook_secrets_match(secret, received):
+        _LOGGER.warning("Неверный секрет WebHook для записи %s", entry.entry_id)
+        return web.Response(status=401, text="unauthorized")
 
     _LOGGER.debug(
         "Получен POST WebHook: запись=%s, заголовки=%s",

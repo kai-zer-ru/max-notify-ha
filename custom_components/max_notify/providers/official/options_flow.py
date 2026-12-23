@@ -11,7 +11,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.translation import async_get_translations
 
 from ...api import validate_token
-from ...flow_selectors import _SENSITIVE_TEXT_SELECTOR
+from ...flow_selectors import _SENSITIVE_TEXT_SELECTOR, _WEBHOOK_SECRET_SELECTOR
 from ...const import (
     CONF_ACCESS_TOKEN,
     CONF_ACTION,
@@ -25,6 +25,8 @@ from ...const import (
     CONF_RECEIVE_MODE,
     CONF_WEBHOOK_SECRET,
     DOMAIN,
+    WEBHOOK_SECRET_MAX_LENGTH,
+    WEBHOOK_SECRET_MIN_LENGTH,
     INTEGRATION_TYPE_OFFICIAL,
     RECEIVE_MODE_LONG_POLLING,
     RECEIVE_MODE_SEND_ONLY,
@@ -48,6 +50,7 @@ from ...webhook import (
     get_webhook_url,
     webhook_receive_available,
 )
+from ...webhook_secret import generate_webhook_secret, webhook_secret_is_usable
 from ..options_keyboard import (
     async_step_buttons_menu,
     async_step_opt_add_button,
@@ -87,7 +90,7 @@ async def async_step_init(
                 flow.hass, flow.hass.config.language, "options", [DOMAIN]
             )
         except Exception:
-            pass
+            _LOGGER.debug("Не удалось загрузить переводы опций", exc_info=True)
     if user_input is not None:
         trans = await async_selector_translations(flow.hass)
         msg_fmt_key_to_label = get_option_labels(
@@ -232,34 +235,51 @@ async def async_step_webhook_secret(
     flow: Any, user_input: dict[str, Any] | None = None
 ) -> FlowResult:
     entry = flow.config_entry
+    placeholders = {
+        "webhook_url": get_webhook_url(flow.hass, entry) or "",
+        "secret_min": str(WEBHOOK_SECRET_MIN_LENGTH),
+        "secret_max": str(WEBHOOK_SECRET_MAX_LENGTH),
+    }
     if user_input is not None:
-        flow._pending_options[CONF_WEBHOOK_SECRET] = (
-            user_input.get(CONF_WEBHOOK_SECRET) or ""
-        ).strip()
+        raw = (user_input.get(CONF_WEBHOOK_SECRET) or "").strip()
+        if raw and not webhook_secret_is_usable(raw):
+            return flow.async_show_form(
+                step_id="webhook_secret",
+                data_schema=vol.Schema(
+                    {
+                        vol.Optional(
+                            CONF_WEBHOOK_SECRET, default=""
+                        ): _WEBHOOK_SECRET_SELECTOR,
+                    }
+                ),
+                errors={"base": "webhook_secret_invalid_length"},
+                description_placeholders=placeholders,
+            )
+        if raw:
+            flow._pending_options[CONF_WEBHOOK_SECRET] = raw
+        else:
+            existing = (entry.options or {}).get(CONF_WEBHOOK_SECRET, "")
+            existing_s = existing.strip() if isinstance(existing, str) else ""
+            flow._pending_options[CONF_WEBHOOK_SECRET] = (
+                existing_s
+                if webhook_secret_is_usable(existing_s)
+                else generate_webhook_secret()
+            )
         return await flow.async_step_buttons_menu(None)
     try:
         await async_get_translations(
             flow.hass, flow.hass.config.language, "options", [DOMAIN]
         )
     except Exception:
-        pass
-    pending = flow._pending_options or {}
-    suggested_secret = pending.get(
-        CONF_WEBHOOK_SECRET, (entry.options or {}).get(CONF_WEBHOOK_SECRET, "")
-    )
+        _LOGGER.debug("Не удалось загрузить переводы опций", exc_info=True)
     return flow.async_show_form(
         step_id="webhook_secret",
-        data_schema=flow.add_suggested_values_to_schema(
-            vol.Schema(
-                {
-                    vol.Optional(CONF_WEBHOOK_SECRET, default=""): _SENSITIVE_TEXT_SELECTOR,
-                }
-            ),
-            {CONF_WEBHOOK_SECRET: suggested_secret},
+        data_schema=vol.Schema(
+            {
+                vol.Optional(CONF_WEBHOOK_SECRET, default=""): _WEBHOOK_SECRET_SELECTOR,
+            }
         ),
-        description_placeholders={
-            "webhook_url": get_webhook_url(flow.hass, entry) or "",
-        },
+        description_placeholders=placeholders,
     )
 
 

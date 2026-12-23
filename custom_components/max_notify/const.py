@@ -42,6 +42,7 @@ CONF_RECIPIENT_ID = "recipient_id"
 CONF_COUNT_REQUESTS = "count_requests"
 CONF_FILES = "files"
 CONF_DISABLE_SSL = "disable_ssl"
+CONF_SSL_CHECK_HOSTNAME = "ssl_check_hostname"
 CONF_URL_AUTH_TYPE = "url_auth_type"
 CONF_URL_AUTH_LOGIN = "url_auth_login"
 CONF_URL_AUTH_PASSWORD = "url_auth_password"
@@ -79,6 +80,8 @@ EVENT_MAX_NOTIFY_RECEIVED = "max_notify_received"
 # Receive mode options (config flow / options)
 CONF_RECEIVE_MODE = "receive_mode"
 CONF_WEBHOOK_SECRET = "webhook_secret"
+WEBHOOK_SECRET_MIN_LENGTH = 5
+WEBHOOK_SECRET_MAX_LENGTH = 256
 RECEIVE_MODE_SEND_ONLY = "send_only"
 # Очередь GET /updates (некоторые сторонние HTTP-провайдеры).
 RECEIVE_MODE_POLLING = "polling"

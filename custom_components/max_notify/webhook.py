@@ -52,6 +52,10 @@ def hass_has_external_https_base_url(hass: HomeAssistant) -> bool:
         except NoURLAvailableError:
             return False
     except Exception:
+        _LOGGER.debug(
+            "Не удалось проверить внешний URL для вебхука",
+            exc_info=True,
+        )
         return False
     base = (base or "").rstrip("/")
     return base.startswith("https://")
@@ -122,12 +126,15 @@ def log_webhook_https_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> No
     webhook_url = get_webhook_url(hass, entry)
     can_receive = bool(webhook_url and webhook_url.startswith("https://"))
     _LOGGER.info(
-        "MaxNotify [%s]: HTTPS для WebHook Max=%s; URL WebHook=%s; "
-        "внешний_HTTPS_настроен=%s; HA external_url=%s; internal_url=%s",
+        "MaxNotify [%s]: HTTPS для WebHook Max=%s; внешний_HTTPS_настроен=%s",
         entry.title or entry.entry_id,
         "да" if can_receive else "нет",
-        webhook_url or "(нет)",
         "да" if base_https_ok else "нет",
+    )
+    _LOGGER.debug(
+        "MaxNotify [%s]: URL WebHook=%s; HA external_url=%s; internal_url=%s",
+        entry.title or entry.entry_id,
+        webhook_url or "(нет)",
         ext or "(нет)",
         int_url or "(нет)",
     )

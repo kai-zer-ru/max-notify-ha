@@ -704,7 +704,7 @@ actions:
     data:
       config_entry_id: "01KH6B15CHBAT3E3Q4TJRVGBSY"
       recipient_id: -70955246010435
-      file: "/media/security/cam1.mp4"
+      file: "/config/www/security/cam1.mp4"
       caption: "Тревога"
       count_requests: 15
       buttons:
@@ -731,7 +731,7 @@ actions:
     data:
       config_entry_id: "{{ trigger.event.data.config_entry_id }}"
       recipient_id: "{{ trigger.event.data.recipient_id }}"
-      file: "/media/security/last.mp4"
+      file: "/config/www/security/last.mp4"
       caption: "Видео по запросу"
       count_requests: 20
 mode: single

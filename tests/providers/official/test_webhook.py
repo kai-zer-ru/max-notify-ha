@@ -1,14 +1,27 @@
 """Тесты разбора URL подписок Max WebHook (официальный приём)."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from custom_components.max_notify.const import (
+    CONF_RECEIVE_MODE,
+    CONF_WEBHOOK_SECRET,
+    RECEIVE_MODE_WEBHOOK,
+    WEBHOOK_SECRET_HEADER,
+)
 from custom_components.max_notify.providers.official.webhook_api import (
+    async_handle_inbound_webhook_post,
     extract_webhook_updates_from_payload,
     subscription_urls_from_payload,
 )
 from custom_components.max_notify.webhook import webhook_entry_can_receive
+from custom_components.max_notify.webhook_secret import (
+    persist_webhook_secret,
+    resolve_secret_for_subscription,
+    webhook_secret_is_usable,
+    webhook_secrets_match,
+)
 
 
 @pytest.mark.parametrize(
@@ -78,3 +91,113 @@ class TestWebhookEntryCanReceive:
             return_value="https://example.com/api/max_notify/test-entry-id",
         ):
             assert webhook_entry_can_receive(hass, mock_config_entry)
+
+
+def test_webhook_secrets_match_constant_time() -> None:
+    assert webhook_secrets_match("abcdefghij", "abcdefghij")
+    assert not webhook_secrets_match("abcdefghij", "wrong")
+    assert not webhook_secrets_match("abcdefghij", None)
+
+
+def test_resolve_secret_keeps_existing(mock_config_entry) -> None:
+    mock_config_entry.options = {CONF_WEBHOOK_SECRET: "already-long-enough"}
+    assert resolve_secret_for_subscription(mock_config_entry) == "already-long-enough"
+
+
+def test_resolve_secret_generates_when_empty(mock_config_entry) -> None:
+    mock_config_entry.options = {CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK}
+    secret = resolve_secret_for_subscription(mock_config_entry)
+    assert webhook_secret_is_usable(secret)
+    assert mock_config_entry.options.get(CONF_WEBHOOK_SECRET) in (None, "")
+
+
+def test_resolve_secret_generates_when_short(mock_config_entry) -> None:
+    mock_config_entry.options = {CONF_WEBHOOK_SECRET: "ab"}
+    secret = resolve_secret_for_subscription(mock_config_entry)
+    assert webhook_secret_is_usable(secret)
+    assert secret != "ab"
+
+
+def test_persist_writes_new_secret(hass, mock_config_entry) -> None:
+    mock_config_entry.options = {CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK}
+    hass.config_entries.async_update_entry = MagicMock()
+    persist_webhook_secret(hass, mock_config_entry, "abcdefghij")
+    hass.config_entries.async_update_entry.assert_called_once()
+
+
+def test_persist_skips_same_secret(hass, mock_config_entry) -> None:
+    mock_config_entry.options = {CONF_WEBHOOK_SECRET: "already-long-enough"}
+    hass.config_entries.async_update_entry = MagicMock()
+    persist_webhook_secret(hass, mock_config_entry, "already-long-enough")
+    hass.config_entries.async_update_entry.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_inbound_legacy_empty_secret_still_accepted(hass, mock_config_entry) -> None:
+    mock_config_entry.options = {
+        CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK,
+        CONF_WEBHOOK_SECRET: "",
+    }
+    request = MagicMock()
+    request.headers = {}
+    request.json = AsyncMock(
+        return_value={"update_type": "message_created", "message": {}}
+    )
+    with patch(
+        "custom_components.max_notify.providers.official.webhook_api.async_process_update",
+        new=AsyncMock(),
+    ):
+        resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
+    assert resp.status == 200
+    hass.async_create_task.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_inbound_legacy_short_secret_still_accepted(hass, mock_config_entry) -> None:
+    mock_config_entry.options = {
+        CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK,
+        CONF_WEBHOOK_SECRET: "ab",
+    }
+    request = MagicMock()
+    request.headers = {}
+    request.json = AsyncMock(
+        return_value={"update_type": "message_created", "message": {}}
+    )
+    with patch(
+        "custom_components.max_notify.providers.official.webhook_api.async_process_update",
+        new=AsyncMock(),
+    ):
+        resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
+    assert resp.status == 200
+
+
+@pytest.mark.asyncio
+async def test_inbound_rejects_wrong_secret(hass, mock_config_entry) -> None:
+    mock_config_entry.options = {
+        CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK,
+        CONF_WEBHOOK_SECRET: "abcdefghij",
+    }
+    request = MagicMock()
+    request.headers = {WEBHOOK_SECRET_HEADER: "zzzzzzzzzz"}
+    resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
+    assert resp.status == 401
+
+
+@pytest.mark.asyncio
+async def test_inbound_accepts_matching_secret(hass, mock_config_entry) -> None:
+    mock_config_entry.options = {
+        CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK,
+        CONF_WEBHOOK_SECRET: "abcdefghij",
+    }
+    request = MagicMock()
+    request.headers = {WEBHOOK_SECRET_HEADER: "abcdefghij"}
+    request.json = AsyncMock(
+        return_value={"update_type": "message_created", "message": {}}
+    )
+    with patch(
+        "custom_components.max_notify.providers.official.webhook_api.async_process_update",
+        new=AsyncMock(),
+    ):
+        resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
+    assert resp.status == 200
+    hass.async_create_task.assert_called()

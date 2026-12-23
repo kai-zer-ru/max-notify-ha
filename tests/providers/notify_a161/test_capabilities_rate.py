@@ -76,7 +76,9 @@ def test_bucket_key_is_per_token() -> None:
     assert capabilities_rate_bucket_key(entry=a) == capabilities_rate_bucket_key(
         entry=b
     )
-    assert capabilities_rate_bucket_key(entry=a).startswith("token:")
+    key = capabilities_rate_bucket_key(entry=a)
+    assert key.startswith("token:")
+    assert "same-token" not in key
 
 
 @pytest.mark.asyncio

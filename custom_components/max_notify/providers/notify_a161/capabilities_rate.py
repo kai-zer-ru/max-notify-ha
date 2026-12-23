@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from ...const import CONF_ACCESS_TOKEN, DOMAIN, normalize_access_token
 from ...log import get_logger
+from ...secret_redact import fingerprint_token
 from .const import (
     NOTIFY_A161_CAPABILITIES_FORCE_MIN_INTERVAL_SECONDS,
     NOTIFY_A161_CAPABILITIES_RATE_DEFAULT_INTERVAL_SECONDS,
@@ -38,7 +39,7 @@ def capabilities_rate_bucket_key(
         if isinstance(data, dict):
             normalized = normalize_access_token(data.get(CONF_ACCESS_TOKEN))
     if normalized:
-        return f"token:{normalized}"
+        return f"token:{fingerprint_token(normalized)}"
     if entry is not None:
         return str(entry.entry_id)
     return "_default"
@@ -57,6 +58,19 @@ def effective_capabilities_wait_seconds(
         local_interval=caps_interval,
         retry_after_seconds=retry_after_seconds,
     )
+
+
+def drop_capabilities_rate_state(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Убрать бакет записи/токена при выгрузке."""
+    data = cast(dict[str, Any], hass.data)
+    root = data.get(DOMAIN)
+    if not isinstance(root, dict):
+        return
+    per_key = root.get(_STATE_KEY)
+    if not isinstance(per_key, dict):
+        return
+    per_key.pop(capabilities_rate_bucket_key(entry=entry), None)
+    per_key.pop(str(entry.entry_id), None)
 
 
 def _bucket_state(hass: HomeAssistant, key: str) -> dict[str, Any]:

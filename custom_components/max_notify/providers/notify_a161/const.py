@@ -84,6 +84,10 @@ NOTIFY_A161_CAPABILITIES_RATE_DEFAULT_INTERVAL_SECONDS = 15 * 60
 # Reload / настройки (force): не чаще 1 раза в минуту, если rpm с сервера нет.
 NOTIFY_A161_CAPABILITIES_FORCE_MIN_INTERVAL_SECONDS = 60.0
 NOTIFY_A161_CAPABILITIES_HTTP_TIMEOUT = 15.0
+# К wait long poll с сервера — запас на сеть (таймаут HTTP GET /updates).
+NOTIFY_A161_LONG_POLL_HTTP_TIMEOUT_SLACK_SECONDS = 15.0
+# Нижняя граница heartbeat WebSocket, даже если сервер отдал меньше.
+NOTIFY_A161_WEBSOCKET_HEARTBEAT_MIN_SECONDS = 5
 # Версия клиента в запросах: только МАЖОР.МИНОР из manifest.json.
 A161_CLIENT_VERSION_HEADER = "X-Client-Version"
 

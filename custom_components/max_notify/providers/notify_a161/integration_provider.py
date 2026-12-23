@@ -45,6 +45,7 @@ from .const import (
     NOTIFY_A161_MAX_UPLOAD_BYTES,
     NOTIFY_A161_DEDUPE_MAX_KEYS,
     NOTIFY_A161_DEDUPE_WINDOW_SECONDS,
+    NOTIFY_A161_LONG_POLL_HTTP_TIMEOUT_SLACK_SECONDS,
     NOTIFY_A161_UPDATES_LIMIT,
 )
 from .lifecycle import ensure_polling_grace
@@ -58,7 +59,6 @@ if TYPE_CHECKING:
 
 
 class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
-    @staticmethod
     @staticmethod
     def _sanitize_inactivity_days(
         raw: Any,
@@ -257,6 +257,24 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
     def options_use_compact_receive_mode_init_branch(self) -> bool:
         return True
 
+    def options_init_message_format_keys(self, flow: Any) -> list[str]:
+        caps = getattr(flow, "_a161_remote_caps", None)
+        if caps is not None and hasattr(caps, "available_message_formats"):
+            return list(caps.available_message_formats())
+        return ["text", "markdown", "html"]
+
+    def options_compact_websocket_and_polling_available(
+        self, flow: Any
+    ) -> tuple[bool, bool]:
+        caps = getattr(flow, "_a161_remote_caps", None)
+        ws_avail = bool(
+            caps is not None and getattr(caps, "websocket_enabled", lambda: False)()
+        )
+        polling_avail = bool(
+            caps is None or getattr(caps, "polling_enabled", lambda: True)()
+        )
+        return ws_avail, polling_avail
+
     def should_restore_polling_after_opt_add_button(
         self,
         *,
@@ -407,7 +425,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
         wait = float(self.updates_interval_default)
         if hass is not None and entry is not None:
             wait = float(self._remote_caps(hass, entry).long_poll_wait_seconds())
-        return wait + 15.0
+        return wait + float(NOTIFY_A161_LONG_POLL_HTTP_TIMEOUT_SLACK_SECONDS)
 
     def updates_poll_uses_request_pacing(self) -> bool:
         return False
@@ -558,6 +576,19 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
             domain=DOMAIN,
             last_button_send_at_key=CONF_A161_LAST_BUTTON_SEND_AT,
         )
+
+    def clear_runtime_entry_state(
+        self, hass: HomeAssistant, entry: ConfigEntry
+    ) -> None:
+        from .capabilities_rate import drop_capabilities_rate_state
+        from .lifecycle import drop_activity_state
+        from .remote_capabilities import drop_cached_remote_capabilities
+        from .upload_rate import drop_upload_rate_state
+
+        drop_capabilities_rate_state(hass, entry)
+        drop_upload_rate_state(hass, entry)
+        drop_cached_remote_capabilities(hass, entry)
+        drop_activity_state(hass, entry.entry_id)
 
     def upload_step2_response_ok(self, resp: Any) -> bool:
         return a161_notify.upload_step2_ok(resp)
@@ -1007,6 +1038,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
         count_requests: int | None = None,
         notify: bool = True,
         disable_ssl: bool = False,
+        ssl_check_hostname: bool = False,
         url_auth_type: str | None = None,
         url_auth_login: str | None = None,
         url_auth_password: str | None = None,
@@ -1026,6 +1058,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
             count_requests=count_requests,
             notify=notify,
             disable_ssl=disable_ssl,
+            ssl_check_hostname=ssl_check_hostname,
             url_auth_type=url_auth_type,
             url_auth_login=url_auth_login,
             url_auth_password=url_auth_password,
@@ -1045,6 +1078,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
         count_requests: int | None = None,
         notify: bool = True,
         disable_ssl: bool = False,
+        ssl_check_hostname: bool = False,
         url_auth_type: str | None = None,
         url_auth_login: str | None = None,
         url_auth_password: str | None = None,
@@ -1064,6 +1098,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
             count_requests=count_requests,
             notify=notify,
             disable_ssl=disable_ssl,
+            ssl_check_hostname=ssl_check_hostname,
             url_auth_type=url_auth_type,
             url_auth_login=url_auth_login,
             url_auth_password=url_auth_password,
@@ -1083,6 +1118,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
         count_requests: int | None = None,
         notify: bool = True,
         disable_ssl: bool = False,
+        ssl_check_hostname: bool = False,
         url_auth_type: str | None = None,
         url_auth_login: str | None = None,
         url_auth_password: str | None = None,
@@ -1102,6 +1138,7 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
             count_requests=count_requests,
             notify=notify,
             disable_ssl=disable_ssl,
+            ssl_check_hostname=ssl_check_hostname,
             url_auth_type=url_auth_type,
             url_auth_login=url_auth_login,
             url_auth_password=url_auth_password,

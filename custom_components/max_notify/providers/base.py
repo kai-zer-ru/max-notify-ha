@@ -144,6 +144,18 @@ class MaxNotifyIntegrationProvider:
         """Дополнительная компактная схема init (только отправка / polling без WebHook)."""
         return False
 
+    def options_init_message_format_keys(self, flow: Any) -> list[str]:
+        """Ключи формата сообщения на шаге init опций."""
+        _ = flow
+        return ["text", "markdown", "html"]
+
+    def options_compact_websocket_and_polling_available(
+        self, flow: Any
+    ) -> tuple[bool, bool]:
+        """Для компактного init: доступны ли WebSocket и long polling."""
+        _ = flow
+        return True, True
+
     def should_restore_polling_after_opt_add_button(
         self,
         *,
@@ -417,6 +429,7 @@ class MaxNotifyIntegrationProvider:
         count_requests: int | None = None,
         notify: bool = True,
         disable_ssl: bool = False,
+        ssl_check_hostname: bool = False,
         url_auth_type: str | None = None,
         url_auth_login: str | None = None,
         url_auth_password: str | None = None,
@@ -437,6 +450,7 @@ class MaxNotifyIntegrationProvider:
         count_requests: int | None = None,
         notify: bool = True,
         disable_ssl: bool = False,
+        ssl_check_hostname: bool = False,
         url_auth_type: str | None = None,
         url_auth_login: str | None = None,
         url_auth_password: str | None = None,
@@ -457,6 +471,7 @@ class MaxNotifyIntegrationProvider:
         count_requests: int | None = None,
         notify: bool = True,
         disable_ssl: bool = False,
+        ssl_check_hostname: bool = False,
         url_auth_type: str | None = None,
         url_auth_login: str | None = None,
         url_auth_password: str | None = None,
@@ -981,6 +996,12 @@ class MaxNotifyIntegrationProvider:
     def mark_after_send_with_keyboard(
         self, hass: HomeAssistant, entry: ConfigEntry
     ) -> None:
+        return None
+
+    def clear_runtime_entry_state(
+        self, hass: HomeAssistant, entry: ConfigEntry
+    ) -> None:
+        """Убрать служебное состояние записи в hass.data (rate-бакеты, кэш)."""
         return None
 
     def options_finalize_pending_options(

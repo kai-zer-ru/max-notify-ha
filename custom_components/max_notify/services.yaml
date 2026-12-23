@@ -157,6 +157,15 @@ send_photo:
           default: false
           selector:
             boolean:
+        ssl_check_hostname:
+          name: Check certificate hostname
+          description: >
+            When downloading a file over https, also check that the certificate name
+            matches the host in the URL. Off by default so cameras by IP keep working.
+            Has no effect if Disable SSL verification is on.
+          default: false
+          selector:
+            boolean:
         url_auth_type:
           name: URL auth type
           description: >
@@ -256,6 +265,15 @@ send_video:
           default: false
           selector:
             boolean:
+        ssl_check_hostname:
+          name: Check certificate hostname
+          description: >
+            When downloading a file over https, also check that the certificate name
+            matches the host in the URL. Off by default so cameras by IP keep working.
+            Has no effect if Disable SSL verification is on.
+          default: false
+          selector:
+            boolean:
         url_auth_type:
           name: URL auth type
           description: >
@@ -349,6 +367,15 @@ send_document:
           description: >
             Disable SSL certificate validation for HTTP requests in this send operation.
             Use only when source/API endpoint uses self-signed or invalid certificates.
+          default: false
+          selector:
+            boolean:
+        ssl_check_hostname:
+          name: Check certificate hostname
+          description: >
+            When downloading a file over https, also check that the certificate name
+            matches the host in the URL. Off by default so cameras by IP keep working.
+            Has no effect if Disable SSL verification is on.
           default: false
           selector:
             boolean:

@@ -855,9 +855,24 @@ class TestUploadDispatch:
             provider.async_entity_send_plain_message.assert_awaited_once()
 
 
+def test_apply_notify_sets_json_body() -> None:
+    from custom_components.max_notify.providers.message_payload_builders import (
+        apply_notify,
+    )
+
+    payload: dict = {"text": "hi"}
+    apply_notify(payload, True)
+    assert payload["notify"] is True
+    apply_notify(payload, False)
+    assert payload["notify"] is False
+
+
 @pytest.mark.asyncio
-async def test_send_message_json_includes_notify_false(hass, mock_config_entry) -> None:
-    """Тело POST /messages содержит notify: false при notify=False (официальный контракт API Max)."""
+@pytest.mark.parametrize("notify_flag", [True, False])
+async def test_send_message_passes_notify_in_json_body(
+    hass, mock_config_entry, notify_flag: bool
+) -> None:
+    """notify уходит в JSON-тело POST /messages, не в query."""
     from custom_components.max_notify.providers.notify_outbound import (
         send_message as outbound_send_message,
     )
@@ -876,12 +891,13 @@ async def test_send_message_json_includes_notify_false(hass, mock_config_entry) 
         **kwargs,
     ):
         captured["payload"] = payload
+        captured["url"] = url
         return True
 
     with (
         patch(
             "custom_components.max_notify.providers.notify_outbound._get_message_url_and_recipient",
-            new=AsyncMock(return_value=("https://example.invalid/messages", {})),
+            new=AsyncMock(return_value=("https://example.invalid/messages?user_id=1", {})),
         ),
         patch(
             "custom_components.max_notify.providers.notify_outbound.async_get_clientsession",
@@ -897,15 +913,17 @@ async def test_send_message_json_includes_notify_false(hass, mock_config_entry) 
             mock_config_entry,
             {"recipient_id": 1},
             "hello",
-            notify=False,
+            notify=notify_flag,
         )
 
-    assert captured["payload"]["notify"] is False
+    assert captured["payload"]["notify"] is notify_flag
+    assert "notify" not in str(captured["url"])
 
 
 @pytest.mark.asyncio
-async def test_entity_send_plain_message_notify_false_in_payload(
-    hass, mock_config_entry
+@pytest.mark.parametrize("notify_flag", [True, False])
+async def test_entity_send_plain_message_always_includes_notify(
+    hass, mock_config_entry, notify_flag: bool
 ) -> None:
     posted_json: dict[str, object] | None = None
 
@@ -917,9 +935,12 @@ async def test_entity_send_plain_message_notify_false_in_payload(
     post_cm.__aenter__ = AsyncMock(return_value=resp)
     post_cm.__aexit__ = AsyncMock(return_value=None)
 
+    posted_url: str | None = None
+
     def capture_post(url, json=None, headers=None, timeout=None):
-        nonlocal posted_json
+        nonlocal posted_json, posted_url
         posted_json = json
+        posted_url = url
         return post_cm
 
     async def pace_run(hass_inner, entry_inner, run):
@@ -952,11 +973,13 @@ async def test_entity_send_plain_message_notify_false_in_payload(
             recipient={CONF_RECIPIENT_ID: 1},
             message="quiet",
             title=None,
-            notify=False,
+            notify=notify_flag,
         )
 
     assert posted_json is not None
-    assert posted_json.get("notify") is False
+    assert posted_json["notify"] is notify_flag
+    assert posted_url is not None
+    assert "notify=" not in posted_url
 
 
 @pytest.mark.asyncio

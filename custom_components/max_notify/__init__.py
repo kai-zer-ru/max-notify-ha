@@ -29,6 +29,7 @@ from .device_helpers import (
     async_ensure_integration_device,
     async_migrate_devices_per_subentry,
 )
+from .media_security import async_schedule_media_security_issues
 from .message_state import async_load_integration_store
 from .providers.notify_outbound import recipient_dict_from_subentry
 from .providers.registry import get_provider
@@ -151,6 +152,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.async_create_task(_async_register_service_once(hass))
     if DOMAIN not in hass.data:
         hass.data[DOMAIN] = {}
+    async_schedule_media_security_issues(hass)
     await async_load_integration_store(hass)
     # Родительский device + идемпотентный repair раскладки (без дублей на HA 2026.7).
     async_ensure_integration_device(hass, entry)
@@ -276,4 +278,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.entry_id in debouncers:
         debouncers[entry.entry_id].async_shutdown()
         del debouncers[entry.entry_id]
+    get_provider(entry).clear_runtime_entry_state(hass, entry)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

@@ -7,6 +7,7 @@ import time
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from ...log import get_logger
 from ...const import (
     CONF_BUTTONS,
     CONF_RECEIVE_MODE,
@@ -28,6 +29,8 @@ from ...unique_title import get_unique_entry_title
 from ...translations import get_receive_mode_title
 from ..entry_kind import entry_matches_notify_a161
 
+_LOGGER = get_logger()
+
 
 _ACTIVITY_KEY = "_a161_activity"
 
@@ -40,6 +43,19 @@ def _activity_record(hass: HomeAssistant, entry_id: str) -> dict[str, int]:
         rec = {}
         bucket[entry_id] = rec
     return rec
+
+
+def drop_activity_state(hass: HomeAssistant, entry_id: str) -> None:
+    """Сбросить отметки активности записи в hass.data."""
+    root = hass.data.get(DOMAIN)
+    if not isinstance(root, dict):
+        return
+    bucket = root.get(_ACTIVITY_KEY)
+    if isinstance(bucket, dict):
+        bucket.pop(entry_id, None)
+    marks = root.get("_a161_button_send_marks")
+    if isinstance(marks, dict):
+        marks.pop(entry_id, None)
 
 
 def note_last_incoming(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -141,4 +157,7 @@ async def ensure_polling_grace(hass: HomeAssistant, entry: ConfigEntry) -> None:
             notification_id=f"{DOMAIN}_a161_polling_switched_send_only",
         )
     except Exception:
-        pass
+        _LOGGER.debug(
+            "Не удалось показать уведомление о смене режима приёма",
+            exc_info=True,
+        )

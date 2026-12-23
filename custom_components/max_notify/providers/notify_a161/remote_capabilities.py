@@ -546,6 +546,23 @@ def set_cached_remote_capabilities(
     _cache_bucket(hass)[entry.entry_id] = caps
 
 
+def drop_cached_remote_capabilities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Сбросить кэш capabilities и inflight-ключ записи."""
+    _cache_bucket(hass).pop(entry.entry_id, None)
+    root = hass.data.get(DOMAIN)
+    if not isinstance(root, dict):
+        return
+    inflight = root.get(_INFLIGHT_KEY)
+    if not isinstance(inflight, dict):
+        return
+    tasks = inflight.get("tasks")
+    if not isinstance(tasks, dict):
+        return
+    from .capabilities_rate import capabilities_rate_bucket_key
+
+    tasks.pop(capabilities_rate_bucket_key(entry=entry), None)
+
+
 def _previous_or_defaults(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> A161RemoteCapabilities:

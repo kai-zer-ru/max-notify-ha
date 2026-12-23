@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from .log import get_logger
-import asyncio
-import logging
 import time
 from datetime import date, datetime, timezone
 import re
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID
@@ -30,6 +28,7 @@ except ImportError:
         """Заглушка для старых версий Home Assistant без ConfigSubentry."""
 
 from .helpers import resolve_service_inline_keyboard
+from .media_security import ensure_local_media_sources_allowed
 from .notify import (
     delete_messages,
     delete_last_outgoing_message,
@@ -51,6 +50,7 @@ from .const import (
     CONF_DELETE_DATE,
     CONF_MESSAGE_ID,
     CONF_DISABLE_SSL,
+    CONF_SSL_CHECK_HOSTNAME,
     CONF_FILES,
     CONF_URL_AUTH_LOGIN,
     CONF_URL_AUTH_PASSWORD,
@@ -242,17 +242,35 @@ _SENSITIVE_SERVICE_FIELDS = frozenset(
 )
 
 
+def _redact_url_userinfo(value: str) -> str:
+    """Убрать user:pass из URL; не трогать обычные пути."""
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https"):
+        return value
+    if parsed.username is None and parsed.password is None:
+        return value
+    host = parsed.hostname or ""
+    netloc = f"{host}:{parsed.port}" if parsed.port else host
+    return urlunparse(parsed._replace(netloc=netloc))
+
+
+def _sanitize_log_value(key: str, value: Any) -> Any:
+    if key in _SENSITIVE_SERVICE_FIELDS:
+        return "***"
+    if isinstance(value, Mapping):
+        return {str(k): _sanitize_log_value(str(k), v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_log_value(key, item) for item in value]
+    if isinstance(value, str):
+        redacted = _redact_url_userinfo(value)
+        if len(redacted) > 500:
+            return f"{redacted[:500]}...<truncated>"
+        return redacted
+    return value
+
+
 def _sanitize_service_data_for_log(data: Mapping[str, Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in data.items():
-        if key in _SENSITIVE_SERVICE_FIELDS:
-            out[key] = "***"
-            continue
-        if isinstance(value, str) and len(value) > 500:
-            out[key] = f"{value[:500]}...<truncated>"
-            continue
-        out[key] = value
-    return out
+    return {str(key): _sanitize_log_value(str(key), value) for key, value in data.items()}
 
 
 def _log_service_started(service_name: str, data: Mapping[str, Any]) -> None:
@@ -280,10 +298,8 @@ def _normalize_url_auth_data(
     auth_password_raw = data.get(CONF_URL_AUTH_PASSWORD)
     auth_token_raw = data.get(CONF_URL_AUTH_TOKEN)
     auth_login = str(auth_login_raw).strip() if auth_login_raw is not None else None
-    auth_password = (
-        str(auth_password_raw).strip() if auth_password_raw is not None else None
-    )
-    auth_token = str(auth_token_raw).strip() if auth_token_raw is not None else None
+    auth_password = str(auth_password_raw) if auth_password_raw is not None else None
+    auth_token = str(auth_token_raw) if auth_token_raw is not None else None
 
     sources = (
         [file_path_or_url]
@@ -1362,16 +1378,38 @@ async def async_send_text_to_all_handler(service: ServiceCall) -> None:
     )
 
 
-async def _send_photo(
+async def _send_media(
     hass: HomeAssistant,
     data: dict[str, Any],
+    *,
+    service: str,
+    log_name: str,
+    media_kind: str,
+    send_keyboard_default: bool,
+    feature: str,
+    cap_attr: str,
+    upload: Callable[..., Awaitable[None]],
+    document_rules: bool = False,
 ) -> None:
-    _log_service_started(SERVICE_SEND_PHOTO, data)
+    """Общая отправка фото / документа / видео. Имена служб и полей YAML не меняются."""
+    _log_service_started(service, data)
+    if document_rules and CONF_FILES in data:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="service_send_document_use_file_not_files",
+        )
     file_paths_or_urls = _extract_service_files(data)
+    ensure_local_media_sources_allowed(hass, file_paths_or_urls)
+    if document_rules and len(file_paths_or_urls) != 1:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="service_send_document_one_file_only",
+        )
     caption = data.get("caption")
     message_format = data.get("format")
     disable_ssl = data.get(CONF_DISABLE_SSL, False)
-    send_kb = data.get(CONF_SEND_KEYBOARD, True)
+    ssl_check_hostname = data.get(CONF_SSL_CHECK_HOSTNAME, False)
+    send_kb = data.get(CONF_SEND_KEYBOARD, send_keyboard_default)
     notify_flag = data.get("notify", True)
     buttons_provided = "buttons" in data
     count_requests = data.get(CONF_COUNT_REQUESTS)
@@ -1382,10 +1420,11 @@ async def _send_photo(
     config_entry_id = data.get(CONF_CONFIG_ENTRY_ID)
 
     _LOGGER.debug(
-        "_send_photo: файл=%s, число_файлов=%s есть_подпись=%s "
+        "%s: файл=%s, число_файлов=%s есть_подпись=%s "
         "сущности=%s запись=%s recipient_id=%s попыток=%s "
         "ssl_отключен=%s тип_авторизации=%s кнопки=%s",
-        file_paths_or_urls[0],
+        log_name,
+        _redact_url_userinfo(file_paths_or_urls[0]),
         len(file_paths_or_urls),
         bool(caption),
         entity_ids,
@@ -1403,15 +1442,37 @@ async def _send_photo(
         config_entry_id=config_entry_id,
         recipient_id=data.get(CONF_RECIPIENT_ID),
     )
-
     if not resolved:
         return
+
+    reg = er.async_get(hass)
+    if document_rules:
+        # Max API: документ — единственное вложение; клавиатуру отклоняем до скачивания.
+        for eid in resolved:
+            entity_entry = reg.async_get(eid)
+            if not entity_entry or not entity_entry.config_entry_id:
+                continue
+            entry = hass.config_entries.async_get_entry(entity_entry.config_entry_id)
+            if not entry or entry.domain != DOMAIN:
+                continue
+            pending_buttons = resolve_service_inline_keyboard(
+                entry.options,
+                send_keyboard=send_kb,
+                buttons_provided=buttons_provided,
+                buttons_raw=data.get("buttons"),
+            )
+            if pending_buttons:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="service_send_document_no_inline_keyboard",
+                )
 
     materialized = await async_materialize_remote_file_sources(
         hass,
         file_paths_or_urls,
-        media_kind="image",
+        media_kind=media_kind,
         disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
         url_auth_type=auth_type,
         url_auth_login=auth_login,
         url_auth_password=auth_password,
@@ -1420,8 +1481,6 @@ async def _send_photo(
     if materialized is None:
         return
     local_sources, temp_paths = materialized
-
-    reg = er.async_get(hass)
 
     try:
         for eid in resolved:
@@ -1437,16 +1496,21 @@ async def _send_photo(
             if not subentry:
                 continue
             caps = get_capabilities(entry, hass)
-            _ensure_capability(entry, caps.supports_send_photo, feature="send_photo")
-            all_buttons = resolve_service_inline_keyboard(
-                entry.options,
-                send_keyboard=send_kb,
-                buttons_provided=buttons_provided,
-                buttons_raw=data.get("buttons"),
-            )
-            if all_buttons:
-                _ensure_capability(entry, caps.supports_inline_keyboard, feature="inline_keyboard")
-            await upload_image_and_send(
+            _ensure_capability(entry, getattr(caps, cap_attr), feature=feature)
+            if document_rules:
+                all_buttons = None
+            else:
+                all_buttons = resolve_service_inline_keyboard(
+                    entry.options,
+                    send_keyboard=send_kb,
+                    buttons_provided=buttons_provided,
+                    buttons_raw=data.get("buttons"),
+                )
+                if all_buttons:
+                    _ensure_capability(
+                        entry, caps.supports_inline_keyboard, feature="inline_keyboard"
+                    )
+            await upload(
                 hass,
                 entry,
                 recipient_dict_from_subentry(
@@ -1459,6 +1523,7 @@ async def _send_photo(
                 count_requests=count_requests,
                 notify=notify_flag,
                 disable_ssl=disable_ssl,
+                ssl_check_hostname=ssl_check_hostname,
                 url_auth_type=auth_type,
                 url_auth_login=auth_login,
                 url_auth_password=auth_password,
@@ -1467,134 +1532,41 @@ async def _send_photo(
             )
     finally:
         cleanup_temp_file_paths(temp_paths)
+
+
+async def _send_photo(
+    hass: HomeAssistant,
+    data: dict[str, Any],
+) -> None:
+    await _send_media(
+        hass,
+        data,
+        service=SERVICE_SEND_PHOTO,
+        log_name="_send_photo",
+        media_kind="image",
+        send_keyboard_default=True,
+        feature="send_photo",
+        cap_attr="supports_send_photo",
+        upload=upload_image_and_send,
+    )
 
 
 async def _send_document(
     hass: HomeAssistant,
     data: dict[str, Any],
 ) -> None:
-    _log_service_started(SERVICE_SEND_DOCUMENT, data)
-    if CONF_FILES in data:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="service_send_document_use_file_not_files",
-        )
-    file_paths_or_urls = _extract_service_files(data)
-    if len(file_paths_or_urls) != 1:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="service_send_document_one_file_only",
-        )
-    caption = data.get("caption")
-    message_format = data.get("format")
-    disable_ssl = data.get(CONF_DISABLE_SSL, False)
-    # Default false: Max API forbids inline keyboard with file attachment.
-    send_kb = data.get(CONF_SEND_KEYBOARD, False)
-    notify_flag = data.get("notify", True)
-    buttons_provided = "buttons" in data
-    count_requests = data.get(CONF_COUNT_REQUESTS)
-    auth_type, auth_login, auth_password, auth_token = _normalize_url_auth_data(
-        data, file_paths_or_urls
-    )
-    entity_ids = data.get(ATTR_ENTITY_ID)
-    config_entry_id = data.get(CONF_CONFIG_ENTRY_ID)
-
-    _LOGGER.debug(
-        "_send_document: файл=%s, число_файлов=%s есть_подпись=%s "
-        "сущности=%s запись=%s recipient_id=%s попыток=%s "
-        "ssl_отключен=%s тип_авторизации=%s кнопки=%s",
-        file_paths_or_urls[0],
-        len(file_paths_or_urls),
-        bool(caption),
-        entity_ids,
-        config_entry_id,
-        data.get(CONF_RECIPIENT_ID),
-        count_requests,
-        disable_ssl,
-        auth_type,
-        buttons_provided,
-    )
-
-    resolved = _resolve_entity_ids(
+    await _send_media(
         hass,
-        entity_ids=entity_ids,
-        config_entry_id=config_entry_id,
-        recipient_id=data.get(CONF_RECIPIENT_ID),
-    )
-    if not resolved:
-        return
-
-    reg = er.async_get(hass)
-    # Max API: документ — единственное вложение; клавиатуру отклоняем до скачивания файла.
-    for eid in resolved:
-        entity_entry = reg.async_get(eid)
-        if not entity_entry or not entity_entry.config_entry_id:
-            continue
-        entry = hass.config_entries.async_get_entry(entity_entry.config_entry_id)
-        if not entry or entry.domain != DOMAIN:
-            continue
-        pending_buttons = resolve_service_inline_keyboard(
-            entry.options,
-            send_keyboard=send_kb,
-            buttons_provided=buttons_provided,
-            buttons_raw=data.get("buttons"),
-        )
-        if pending_buttons:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="service_send_document_no_inline_keyboard",
-            )
-
-    materialized = await async_materialize_remote_file_sources(
-        hass,
-        file_paths_or_urls,
+        data,
+        service=SERVICE_SEND_DOCUMENT,
+        log_name="_send_document",
         media_kind="file",
-        disable_ssl=disable_ssl,
-        url_auth_type=auth_type,
-        url_auth_login=auth_login,
-        url_auth_password=auth_password,
-        url_auth_token=auth_token,
+        send_keyboard_default=False,
+        feature="send_document",
+        cap_attr="supports_send_document",
+        upload=upload_document_and_send,
+        document_rules=True,
     )
-    if materialized is None:
-        return
-    local_sources, temp_paths = materialized
-
-    try:
-        for eid in resolved:
-            entity_entry = reg.async_get(eid)
-            if not entity_entry or not entity_entry.config_entry_id or not entity_entry.config_subentry_id:
-                _LOGGER.warning("Пропуск сущности %s: нет записи или чата", eid)
-                continue
-            entry = hass.config_entries.async_get_entry(entity_entry.config_entry_id)
-            if not entry or entry.domain != DOMAIN:
-                continue
-            subentries = getattr(entry, "subentries", None) or {}
-            subentry = subentries.get(entity_entry.config_subentry_id)
-            if not subentry:
-                continue
-            caps = get_capabilities(entry, hass)
-            _ensure_capability(entry, caps.supports_send_document, feature="send_document")
-            await upload_document_and_send(
-                hass,
-                entry,
-                recipient_dict_from_subentry(
-                    subentry, hass=hass, entry_id=entry.entry_id
-                ),
-                local_sources[0],
-                file_paths_or_urls=local_sources,
-                caption=caption,
-                buttons=None,
-                count_requests=count_requests,
-                notify=notify_flag,
-                disable_ssl=disable_ssl,
-                url_auth_type=auth_type,
-                url_auth_login=auth_login,
-                url_auth_password=auth_password,
-                url_auth_token=auth_token,
-                message_format=message_format,
-            )
-    finally:
-        cleanup_temp_file_paths(temp_paths)
 
 
 async def async_send_photo_handler(service: ServiceCall) -> None:
@@ -1613,106 +1585,17 @@ async def _send_video(
     hass: HomeAssistant,
     data: dict[str, Any],
 ) -> None:
-    _log_service_started(SERVICE_SEND_VIDEO, data)
-    file_paths_or_urls = _extract_service_files(data)
-    caption = data.get("caption")
-    message_format = data.get("format")
-    disable_ssl = data.get(CONF_DISABLE_SSL, False)
-    send_kb = data.get(CONF_SEND_KEYBOARD, True)
-    notify_flag = data.get("notify", True)
-    buttons_provided = "buttons" in data
-    entity_ids = data.get(ATTR_ENTITY_ID)
-    config_entry_id = data.get(CONF_CONFIG_ENTRY_ID)
-    count_requests = data.get(CONF_COUNT_REQUESTS)
-    auth_type, auth_login, auth_password, auth_token = _normalize_url_auth_data(
-        data, file_paths_or_urls
-    )
-
-    _LOGGER.debug(
-        "_send_video: файл=%s, число_файлов=%s есть_подпись=%s, сущности=%s, "
-        "запись=%s, recipient_id=%s, попыток=%s, ssl_отключен=%s, тип_авторизации=%s, кнопки=%s",
-        file_paths_or_urls[0],
-        len(file_paths_or_urls),
-        bool(caption),
-        entity_ids,
-        config_entry_id,
-        data.get(CONF_RECIPIENT_ID),
-        count_requests,
-        disable_ssl,
-        auth_type,
-        buttons_provided,
-    )
-
-    resolved = _resolve_entity_ids(
+    await _send_media(
         hass,
-        entity_ids=entity_ids,
-        config_entry_id=config_entry_id,
-        recipient_id=data.get(CONF_RECIPIENT_ID),
-    )
-
-    if not resolved:
-        return
-
-    materialized = await async_materialize_remote_file_sources(
-        hass,
-        file_paths_or_urls,
+        data,
+        service=SERVICE_SEND_VIDEO,
+        log_name="_send_video",
         media_kind="video",
-        disable_ssl=disable_ssl,
-        url_auth_type=auth_type,
-        url_auth_login=auth_login,
-        url_auth_password=auth_password,
-        url_auth_token=auth_token,
+        send_keyboard_default=True,
+        feature="send_video",
+        cap_attr="supports_send_video",
+        upload=upload_video_and_send,
     )
-    if materialized is None:
-        return
-    local_sources, temp_paths = materialized
-
-    reg = er.async_get(hass)
-
-    try:
-        for eid in resolved:
-            entity_entry = reg.async_get(eid)
-            if not entity_entry or not entity_entry.config_entry_id or not entity_entry.config_subentry_id:
-                _LOGGER.warning("Пропуск сущности %s: нет записи или чата", eid)
-                continue
-            entry = hass.config_entries.async_get_entry(entity_entry.config_entry_id)
-            if not entry or entry.domain != DOMAIN:
-                continue
-            subentries = getattr(entry, "subentries", None) or {}
-            subentry = subentries.get(entity_entry.config_subentry_id)
-            if not subentry:
-                continue
-            caps = get_capabilities(entry, hass)
-            _ensure_capability(entry, caps.supports_send_video, feature="send_video")
-            all_buttons = resolve_service_inline_keyboard(
-                entry.options,
-                send_keyboard=send_kb,
-                buttons_provided=buttons_provided,
-                buttons_raw=data.get("buttons"),
-            )
-            if all_buttons:
-                _ensure_capability(entry, caps.supports_inline_keyboard, feature="inline_keyboard")
-            await upload_video_and_send(
-                hass,
-                entry,
-                recipient_dict_from_subentry(
-                    subentry, hass=hass, entry_id=entry.entry_id
-                ),
-                local_sources[0],
-                file_paths_or_urls=local_sources,
-                caption=caption,
-                buttons=all_buttons,
-                count_requests=count_requests,
-                notify=notify_flag,
-                disable_ssl=disable_ssl,
-                url_auth_type=auth_type,
-                url_auth_login=auth_login,
-                url_auth_password=auth_password,
-                url_auth_token=auth_token,
-                message_format=message_format,
-            )
-    finally:
-        cleanup_temp_file_paths(temp_paths)
 
 
 async def async_send_video_handler(service: ServiceCall) -> None:

@@ -16,8 +16,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from ...const import CONF_ACCESS_TOKEN, normalize_access_token
 from ...log import get_logger
+from ...secret_redact import mask_token_for_log
 from .client_version import integration_major_minor_version
-from .const import A161_CLIENT_VERSION_HEADER, CONF_A161_WEBSOCKET_URL
+from .const import (
+    A161_CLIENT_VERSION_HEADER,
+    CONF_A161_WEBSOCKET_URL,
+    NOTIFY_A161_WEBSOCKET_HEARTBEAT_MIN_SECONDS,
+)
 from .remote_capabilities import (
     A161RemoteCapabilities,
     async_fetch_remote_capabilities,
@@ -77,8 +82,9 @@ def _format_ws_debug_connect(
     token: str,
     caps: A161RemoteCapabilities,
 ) -> str:
-    """Команда для DEBUG (как curl у GET /updates), с токеном."""
+    """Команда для DEBUG (как curl у GET /updates), токен замаскирован."""
     method = (caps.websocket_auth_method or "header").lower()
+    masked = mask_token_for_log(token)
     parts = ["websocat", shlex.quote(url)]
     version = integration_major_minor_version()
     parts.extend(
@@ -86,10 +92,10 @@ def _format_ws_debug_connect(
     )
     if method == "header":
         header = caps.websocket_auth_header or "Authorization"
-        parts.extend(["-H", shlex.quote(f"{header}: {token}")])
+        parts.extend(["-H", shlex.quote(f"{header}: {masked}")])
     elif method == "query":
         sep = "&" if "?" in url else "?"
-        parts[1] = shlex.quote(f"{url}{sep}access_token={token}")
+        parts[1] = shlex.quote(f"{url}{sep}access_token={masked}")
     return " ".join(parts)
 
 
@@ -289,7 +295,12 @@ async def async_run_websocket_loop(hass: HomeAssistant, entry: ConfigEntry) -> N
                 if (caps.websocket_auth_method or "header").lower() == "first_frame":
                     await _send_auth_first_frame(ws, token)
 
-                heartbeat = float(max(5, int(caps.websocket_heartbeat_seconds)))
+                heartbeat = float(
+                    max(
+                        NOTIFY_A161_WEBSOCKET_HEARTBEAT_MIN_SECONDS,
+                        int(caps.websocket_heartbeat_seconds),
+                    )
+                )
                 _LOGGER.debug(
                     "a161 WS ожидание кадров запись=%s heartbeat=%.0fs",
                     entry_id,

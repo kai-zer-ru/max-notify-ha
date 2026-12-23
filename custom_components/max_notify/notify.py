@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .log import get_logger
-import logging
 from typing import Any
 
 from homeassistant.components.notify import NotifyEntity
@@ -135,28 +134,6 @@ async def delete_last_outgoing_message(
     )
 
 
-async def send_message_with_buttons(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    recipient: dict[str, Any],
-    message: str,
-    buttons: list[list[dict[str, Any]]],
-    title: str | None = None,
-    message_format: str | None = None,
-    notify: bool = True,
-) -> None:
-    await send_message(
-        hass,
-        entry,
-        recipient,
-        message,
-        buttons=buttons,
-        title=title,
-        message_format=message_format,
-        notify=notify,
-    )
-
-
 async def send_message(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -205,6 +182,52 @@ async def send_plain_message(
     )
 
 
+async def _upload_and_send_via_provider(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    recipient: dict[str, Any],
+    file_path_or_url: str,
+    *,
+    ensure_name: str,
+    send_name: str,
+    file_paths_or_urls: list[str] | None = None,
+    caption: str | None = None,
+    buttons: list[list[dict[str, Any]]] | None = None,
+    count_requests: int | None = None,
+    notify: bool = True,
+    disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
+    url_auth_type: str | None = None,
+    url_auth_login: str | None = None,
+    url_auth_password: str | None = None,
+    url_auth_token: str | None = None,
+    message_format: str | None = None,
+) -> None:
+    provider = get_provider(entry)
+    getattr(provider, ensure_name)(
+        hass, entry, recipient, with_buttons=bool(buttons)
+    )
+    provider.ensure_message_format_allowed(hass, entry, message_format)
+    await getattr(provider, send_name)(
+        hass,
+        entry,
+        recipient,
+        file_path_or_url,
+        file_paths_or_urls=file_paths_or_urls,
+        caption=caption,
+        buttons=buttons,
+        count_requests=count_requests,
+        notify=notify,
+        disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
+        url_auth_type=url_auth_type,
+        url_auth_login=url_auth_login,
+        url_auth_password=url_auth_password,
+        url_auth_token=url_auth_token,
+        message_format=message_format,
+    )
+
+
 async def upload_image_and_send(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -216,34 +239,34 @@ async def upload_image_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
     url_auth_token: str | None = None,
     message_format: str | None = None,
 ) -> None:
-    provider = get_provider(entry)
-    provider.ensure_can_upload_image(
-        hass, entry, recipient, with_buttons=bool(buttons)
-    )
-    provider.ensure_message_format_allowed(hass, entry, message_format)
-    await provider.async_upload_image_and_send(
+    await _upload_and_send_via_provider(
         hass,
         entry,
         recipient,
         file_path_or_url,
+        ensure_name="ensure_can_upload_image",
+        send_name="async_upload_image_and_send",
         file_paths_or_urls=file_paths_or_urls,
         caption=caption,
         buttons=buttons,
         count_requests=count_requests,
         notify=notify,
         disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
         url_auth_type=url_auth_type,
         url_auth_login=url_auth_login,
         url_auth_password=url_auth_password,
         url_auth_token=url_auth_token,
         message_format=message_format,
     )
+
 
 async def upload_document_and_send(
     hass: HomeAssistant,
@@ -256,28 +279,27 @@ async def upload_document_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
     url_auth_token: str | None = None,
     message_format: str | None = None,
 ) -> None:
-    provider = get_provider(entry)
-    provider.ensure_can_upload_document(
-        hass, entry, recipient, with_buttons=bool(buttons)
-    )
-    provider.ensure_message_format_allowed(hass, entry, message_format)
-    await provider.async_upload_document_and_send(
+    await _upload_and_send_via_provider(
         hass,
         entry,
         recipient,
         file_path_or_url,
+        ensure_name="ensure_can_upload_document",
+        send_name="async_upload_document_and_send",
         file_paths_or_urls=file_paths_or_urls,
         caption=caption,
         buttons=buttons,
         count_requests=count_requests,
         notify=notify,
         disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
         url_auth_type=url_auth_type,
         url_auth_login=url_auth_login,
         url_auth_password=url_auth_password,
@@ -297,28 +319,27 @@ async def upload_video_and_send(
     count_requests: int | None = None,
     notify: bool = True,
     disable_ssl: bool = False,
+    ssl_check_hostname: bool = False,
     url_auth_type: str | None = None,
     url_auth_login: str | None = None,
     url_auth_password: str | None = None,
     url_auth_token: str | None = None,
     message_format: str | None = None,
 ) -> None:
-    provider = get_provider(entry)
-    provider.ensure_can_upload_video(
-        hass, entry, recipient, with_buttons=bool(buttons)
-    )
-    provider.ensure_message_format_allowed(hass, entry, message_format)
-    await provider.async_upload_video_and_send(
+    await _upload_and_send_via_provider(
         hass,
         entry,
         recipient,
         file_path_or_url,
+        ensure_name="ensure_can_upload_video",
+        send_name="async_upload_video_and_send",
         file_paths_or_urls=file_paths_or_urls,
         caption=caption,
         buttons=buttons,
         count_requests=count_requests,
         notify=notify,
         disable_ssl=disable_ssl,
+        ssl_check_hostname=ssl_check_hostname,
         url_auth_type=url_auth_type,
         url_auth_login=url_auth_login,
         url_auth_password=url_auth_password,
@@ -335,7 +356,7 @@ async def async_setup_entry(
     _LOGGER.debug("async_setup_entry: запись=%s", entry.entry_id)
 
     subentries = getattr(entry, "subentries", None) or {}
-    entities: list[MaxNotifyEntity] = []
+    entities: list[tuple[MaxNotifyEntity, str]] = []
     for subentry_id, subentry in subentries.items():
         if not isinstance(subentry, ConfigSubentry):
             continue

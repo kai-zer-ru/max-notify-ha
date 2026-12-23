@@ -212,6 +212,13 @@ class TestSendVideoSchema:
         })
         assert data["disable_ssl"] is True
 
+    def test_ssl_check_hostname_flag(self) -> None:
+        data = SERVICE_SEND_VIDEO_SCHEMA({
+            "file": "/tmp/v.mp4",
+            "ssl_check_hostname": True,
+        })
+        assert data["ssl_check_hostname"] is True
+
     def test_accepts_files_list(self) -> None:
         data = SERVICE_SEND_VIDEO_SCHEMA({
             "files": ["/tmp/v1.mp4", "/tmp/v2.mp4"],

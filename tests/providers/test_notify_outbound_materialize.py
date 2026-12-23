@@ -86,3 +86,19 @@ async def test_materialize_returns_none_on_download_failure(hass) -> None:
             media_kind="image",
         )
     assert out is None
+
+
+@pytest.mark.asyncio
+async def test_media_download_ssl_keeps_legacy_hostname_skip() -> None:
+    from custom_components.max_notify.providers.notify_outbound import (
+        _media_download_ssl,
+    )
+
+    ctx = await _media_download_ssl(False)
+    assert ctx is not None and ctx is not False
+    assert ctx.check_hostname is False
+    strict = await _media_download_ssl(False, ssl_check_hostname=True)
+    assert strict is not None and strict is not False
+    assert strict.check_hostname is True
+    assert await _media_download_ssl(True) is False
+    assert await _media_download_ssl(True, ssl_check_hostname=True) is False
