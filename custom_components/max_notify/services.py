@@ -1011,17 +1011,22 @@ async def async_edit_message_handler(service: ServiceCall) -> None:
     if remove_b:
         resolved_buttons = None
     elif "buttons" in data:
-        _ensure_capability(
-            entry,
-            caps.supports_inline_keyboard,
-            feature="inline_keyboard",
-        )
         resolved_buttons = resolve_service_inline_keyboard(
             entry.options,
             send_keyboard=data.get(CONF_SEND_KEYBOARD, True),
             buttons_provided=True,
             buttons_raw=data.get("buttons"),
         )
+        if resolved_buttons:
+            _ensure_capability(
+                entry,
+                caps.supports_inline_keyboard,
+                feature="inline_keyboard",
+            )
+        else:
+            # Пустая клавиатура: не проверяем capability и снимаем кнопки.
+            resolved_buttons = None
+            remove_b = True
     else:
         resolved_buttons = None
 

@@ -617,6 +617,31 @@ class TestEditMessage:
             call_args = mock_ctx.put.call_args
             assert call_args[1]["json"]["attachments"] == []
 
+    async def test_empty_buttons_clears_keyboard_instead_of_empty_payload(
+        self, hass, mock_config_entry
+    ) -> None:
+        mock_config_entry.data = {"access_token": "t", "message_format": "text"}
+        with patch(
+            "custom_components.max_notify.providers.notify_outbound.async_get_clientsession"
+        ) as mock_session:
+            mock_resp = AsyncMock()
+            mock_resp.status = 200
+            mock_resp.text = AsyncMock(return_value="{}")
+            mock_resp.__aenter__ = AsyncMock(return_value=mock_resp)
+            mock_resp.__aexit__ = AsyncMock(return_value=None)
+
+            mock_ctx = MagicMock()
+            mock_ctx.put = MagicMock(return_value=mock_resp)
+            mock_session.return_value = mock_ctx
+
+            result = await edit_message(
+                hass, mock_config_entry, "msg-1", text="New text", buttons=[]
+            )
+            assert result is True
+            payload = mock_ctx.put.call_args[1]["json"]
+            assert payload["text"] == "New text"
+            assert payload["attachments"] == []
+
     async def test_normalizes_to_mid_prefix(self, hass, mock_config_entry) -> None:
         mock_config_entry.data = {"access_token": "t", "message_format": "text"}
         with patch(

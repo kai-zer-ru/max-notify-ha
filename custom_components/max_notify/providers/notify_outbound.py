@@ -1441,9 +1441,13 @@ async def edit_message(
     if remove_buttons:
         payload["attachments"] = []
     elif buttons is not None:
-        payload["attachments"] = [
-            inline_keyboard_attachment(_normalize_buttons_for_api(buttons))
-        ]
+        # Пустой список нельзя слать как inline_keyboard: Max отклоняет buttons: [].
+        # Пустая клавиатура = снять кнопки, как remove_buttons.
+        api_buttons = _normalize_buttons_for_api(buttons)
+        if api_buttons:
+            payload["attachments"] = [inline_keyboard_attachment(api_buttons)]
+        else:
+            payload["attachments"] = []
     if not payload:
         _LOGGER.warning("edit_message: изменения не указаны")
         return False

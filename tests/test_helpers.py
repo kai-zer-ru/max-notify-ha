@@ -5,12 +5,14 @@ from __future__ import annotations
 import pytest
 
 from custom_components.max_notify.api import normalize_access_token
+from custom_components.max_notify.const import CONF_BUTTONS
 from custom_components.max_notify.helpers import (
     normalize_buttons,
     normalize_service_buttons,
     normalize_commands,
     buttons_display_str,
     buttons_choice_list,
+    resolve_service_inline_keyboard,
 )
 
 
@@ -169,6 +171,56 @@ class TestButtonsChoiceList:
         assert len(result) == 1
         assert result[0][0] == "0:0"
         assert "A" in result[0][1]
+
+
+class TestResolveServiceInlineKeyboard:
+    """Клавиатура вызова: send_keyboard включён, кнопки могут быть пустыми."""
+
+    _saved = [[{"type": "callback", "text": "Saved", "payload": "saved"}]]
+
+    def test_send_keyboard_on_without_any_buttons_returns_empty(self) -> None:
+        assert (
+            resolve_service_inline_keyboard(
+                {},
+                send_keyboard=True,
+                buttons_provided=False,
+                buttons_raw=None,
+            )
+            == []
+        )
+
+    def test_send_keyboard_on_empty_call_buttons_falls_back_to_saved(self) -> None:
+        assert (
+            resolve_service_inline_keyboard(
+                {CONF_BUTTONS: self._saved},
+                send_keyboard=True,
+                buttons_provided=True,
+                buttons_raw={},
+            )
+            == self._saved
+        )
+
+    def test_send_keyboard_on_empty_call_and_empty_saved_returns_empty(self) -> None:
+        assert (
+            resolve_service_inline_keyboard(
+                {CONF_BUTTONS: []},
+                send_keyboard=True,
+                buttons_provided=True,
+                buttons_raw=[],
+            )
+            == []
+        )
+
+    def test_send_keyboard_off_ignores_saved_buttons(self) -> None:
+        assert (
+            resolve_service_inline_keyboard(
+                {CONF_BUTTONS: self._saved},
+                send_keyboard=False,
+                buttons_provided=False,
+                buttons_raw=None,
+            )
+            == []
+        )
 
 
 class TestNormalizeAccessToken:

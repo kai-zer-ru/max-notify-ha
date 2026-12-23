@@ -647,3 +647,154 @@ def test_normalize_url_auth_keeps_password_spaces() -> None:
         "https://example.com/a.jpg",
     )
     assert token == " tok "
+
+
+@pytest.mark.asyncio
+async def test_send_message_keyboard_on_without_buttons_sends_plain(
+    hass, mock_config_entry
+) -> None:
+    from custom_components.max_notify.services import async_send_message_handler
+
+    mock_config_entry.options = {}
+    hass.config_entries = MagicMock()
+    hass.config_entries.async_get_entry = MagicMock(return_value=mock_config_entry)
+    subentry = SimpleNamespace(data={CONF_RECIPIENT_ID: 111})
+    mock_config_entry.subentries = {"sub-1": subentry}
+    entity_entry = SimpleNamespace(
+        config_entry_id=mock_config_entry.entry_id,
+        config_subentry_id="sub-1",
+    )
+    registry = MagicMock()
+    registry.async_get = MagicMock(return_value=entity_entry)
+    service = SimpleNamespace(
+        hass=hass,
+        data={
+            "message": "hello",
+            "entity_id": ["notify.max_notify_user_111"],
+            "send_keyboard": True,
+        },
+    )
+
+    with (
+        patch(
+            "custom_components.max_notify.services._resolve_entity_ids",
+            return_value=["notify.max_notify_user_111"],
+        ),
+        patch(
+            "custom_components.max_notify.services.er.async_get",
+            return_value=registry,
+        ),
+        patch(
+            "custom_components.max_notify.services.send_message",
+            new=AsyncMock(),
+        ) as mock_send,
+        patch(
+            "custom_components.max_notify.services.recipient_dict_from_subentry",
+            return_value={"recipient_id": 111},
+        ),
+    ):
+        await async_send_message_handler(service)
+
+    mock_send.assert_awaited_once()
+    assert mock_send.await_args.kwargs["buttons"] is None
+
+
+@pytest.mark.asyncio
+async def test_edit_message_empty_buttons_without_saved_keyboard_removes_buttons(
+    hass, mock_config_entry
+) -> None:
+    from custom_components.max_notify.services import async_edit_message_handler
+
+    mock_config_entry.options = {}
+    hass.bus = MagicMock()
+    hass.config_entries = MagicMock()
+    hass.config_entries.async_get_entry = MagicMock(return_value=mock_config_entry)
+    hass.config_entries.async_entries = MagicMock(return_value=[mock_config_entry])
+    service = SimpleNamespace(
+        hass=hass,
+        data={
+            "message_id": "msg-1",
+            "text": "hello",
+            "config_entry_id": mock_config_entry.entry_id,
+            "send_keyboard": True,
+            "buttons": {},
+        },
+    )
+
+    with (
+        patch(
+            "custom_components.max_notify.services.get_capabilities",
+            return_value=SimpleNamespace(
+                supports_edit_message=True,
+                supports_inline_keyboard=True,
+            ),
+        ),
+        patch(
+            "custom_components.max_notify.services.edit_message",
+            new=AsyncMock(return_value=True),
+        ) as mock_edit,
+        patch(
+            "custom_components.max_notify.services._resolve_entity_ids",
+            return_value=[],
+        ),
+        patch(
+            "custom_components.max_notify.services.er.async_get",
+            return_value=MagicMock(),
+        ),
+    ):
+        await async_edit_message_handler(service)
+
+    mock_edit.assert_awaited_once()
+    assert mock_edit.await_args.kwargs["buttons"] is None
+    assert mock_edit.await_args.kwargs["remove_buttons"] is True
+
+
+@pytest.mark.asyncio
+async def test_edit_message_empty_buttons_uses_saved_keyboard(
+    hass, mock_config_entry
+) -> None:
+    from custom_components.max_notify.services import async_edit_message_handler
+
+    saved = [[{"type": "callback", "text": "Ok", "payload": "ok"}]]
+    mock_config_entry.options = {"buttons": saved}
+    hass.bus = MagicMock()
+    hass.config_entries = MagicMock()
+    hass.config_entries.async_get_entry = MagicMock(return_value=mock_config_entry)
+    hass.config_entries.async_entries = MagicMock(return_value=[mock_config_entry])
+    service = SimpleNamespace(
+        hass=hass,
+        data={
+            "message_id": "msg-1",
+            "text": "hello",
+            "config_entry_id": mock_config_entry.entry_id,
+            "send_keyboard": True,
+            "buttons": {},
+        },
+    )
+
+    with (
+        patch(
+            "custom_components.max_notify.services.get_capabilities",
+            return_value=SimpleNamespace(
+                supports_edit_message=True,
+                supports_inline_keyboard=True,
+            ),
+        ),
+        patch(
+            "custom_components.max_notify.services.edit_message",
+            new=AsyncMock(return_value=True),
+        ) as mock_edit,
+        patch(
+            "custom_components.max_notify.services._resolve_entity_ids",
+            return_value=[],
+        ),
+        patch(
+            "custom_components.max_notify.services.er.async_get",
+            return_value=MagicMock(),
+        ),
+    ):
+        await async_edit_message_handler(service)
+
+    mock_edit.assert_awaited_once()
+    assert mock_edit.await_args.kwargs["buttons"] == saved
+    assert mock_edit.await_args.kwargs["remove_buttons"] is False
