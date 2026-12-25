@@ -1,4 +1,4 @@
-"""Проверка локальных путей медиа (/config) и предупреждения по URL."""
+"""Проверка локальных путей медиа (/config, allowlist HA) и предупреждения по URL."""
 
 from __future__ import annotations
 
@@ -21,7 +21,9 @@ _LOGGER = get_logger()
 ISSUE_LOCAL_MEDIA_PATH = "local_media_only_config"
 ISSUE_INSECURE_MEDIA_URL = "insecure_media_url"
 LOCAL_FILE_OUTSIDE_CONFIG = "local_file_outside_config"
+LOCAL_CONFIG_YAML_BLOCKED = "local_config_yaml_blocked"
 TEMP_MEDIA_PREFIX = "max_notify_"
+_YAML_EXTENSIONS = frozenset({".yaml", ".yml"})
 
 _FILE_VALUE_KEYS = frozenset(
     {"file", "files", "filename", "image", "photo", "video", "document"}
@@ -59,23 +61,59 @@ def _is_under_root(real_path: str, root: str) -> bool:
     return common == _realpath(root)
 
 
-def local_media_path_is_allowed(path: str, config_dir: str) -> bool:
-    """Локальный файл: только внутри config_dir или наш временный max_notify_*."""
+def _is_yaml_filename(path: str) -> bool:
+    """Файл с расширением .yaml/.yml без учёта регистра."""
+    _, ext = os.path.splitext(path)
+    return ext.lower() in _YAML_EXTENSIONS
+
+
+def config_yaml_send_blocked(path: str, config_dir: str) -> bool:
+    """YAML внутри каталога конфигурации HA отправлять нельзя."""
     real = resolve_local_media_path(path, config_dir)
     if not real:
+        return False
+    return _is_under_root(real, config_dir) and _is_yaml_filename(real)
+
+
+def _hass_allows_resolved_path(hass: HomeAssistant | None, real_path: str) -> bool:
+    """Штатный allowlist HA: www, media_dirs и allowlist_external_dirs."""
+    if hass is None or not real_path:
+        return False
+    checker = getattr(getattr(hass, "config", None), "is_allowed_path", None)
+    if not callable(checker):
+        return False
+    try:
+        # Строго True: у MagicMock вызов вернёт другой Mock, его нельзя считать разрешением.
+        return checker(real_path) is True
+    except Exception:
+        return False
+
+
+def local_media_path_is_allowed(
+    path: str,
+    config_dir: str,
+    hass: HomeAssistant | None = None,
+) -> bool:
+    """Локальный файл: config_dir, allowlist HA или наш временный max_notify_*."""
+    real = resolve_local_media_path(path, config_dir)
+    if not real:
+        return False
+    if _is_under_root(real, config_dir) and _is_yaml_filename(real):
         return False
     if _is_under_root(real, config_dir):
         return True
     tmp_root = tempfile.gettempdir()
-    return _is_under_root(real, tmp_root) and os.path.basename(real).startswith(
+    if _is_under_root(real, tmp_root) and os.path.basename(real).startswith(
         TEMP_MEDIA_PREFIX
-    )
+    ):
+        return True
+    return _hass_allows_resolved_path(hass, real)
 
 
 def ensure_local_media_sources_allowed(
     hass: HomeAssistant, sources: list[str]
 ) -> None:
-    """Отклонить локальные пути вне каталога конфигурации HA."""
+    """Отклонить локальные пути вне config_dir и штатного allowlist HA."""
     config_dir = getattr(getattr(hass, "config", None), "config_dir", None)
     if not isinstance(config_dir, str) or not config_dir:
         return
@@ -85,8 +123,14 @@ def ensure_local_media_sources_allowed(
         val = src.strip()
         if not val or val.startswith(("http://", "https://")):
             continue
-        if local_media_path_is_allowed(val, config_dir):
+        if local_media_path_is_allowed(val, config_dir, hass):
             continue
+        if config_yaml_send_blocked(val, config_dir):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="service_local_config_yaml_blocked",
+                translation_placeholders={"path": val},
+            )
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="service_local_file_outside_config",
@@ -127,15 +171,16 @@ def media_url_insecure_reasons(url: str) -> list[str]:
 
 
 def warn_insecure_media_url(hass: HomeAssistant, url: str) -> None:
-    """WARNING в лог и запись в «Проблемы», если ссылка выглядит небезопасно."""
+    """WARNING в лог и запись в «Проблемы»: http или адрес в локальной сети. Это не ошибка."""
     reasons = media_url_insecure_reasons(url)
     if not reasons:
         return
     parsed = urlparse(url)
     host = parsed.hostname or "?"
     _LOGGER.warning(
-        "Скачивание медиа по ссылке может быть небезопасным: схема=%s хост=%s "
-        "причины=%s (частная сеть, http без шифрования или localhost)",
+        "Это не ошибка, отправка продолжается. Проверьте, что ссылка ведёт "
+        "на ваш локальный файл или устройство в локальной сети: схема=%s хост=%s "
+        "причины=%s",
         parsed.scheme,
         host,
         ",".join(reasons),
@@ -258,7 +303,7 @@ def _split_hits_for_issues(
             if media_url_insecure_reasons(src):
                 insecure.append((label, src))
             continue
-        if not local_media_path_is_allowed(src, config_dir):
+        if not local_media_path_is_allowed(src, config_dir, hass):
             outside.append((label, src))
     return outside, insecure
 
@@ -288,7 +333,7 @@ def _create_insecure_url_issue(hass: HomeAssistant, automations_list: str) -> No
 
 
 def publish_media_security_issues(hass: HomeAssistant) -> None:
-    """Записи в «Проблемы» после обновления: пути вне /config и небезопасные URL."""
+    """Записи в «Проблемы» после обновления: недопустимые пути и небезопасные URL."""
     hits = collect_media_sources_from_automations(hass)
     outside, insecure = _split_hits_for_issues(hass, hits)
     dash = "—"

@@ -35,8 +35,9 @@ Thumbs.db
 htmlcov/
 *.log
 
-# Локальный анализ OpenAPI (не в репозитории)
+# Локальные заметки, в репозиторий не кладём
 OPENAPI_MAX_API_GAP_ANALYSIS.md
+REMOTE_CAPABILITIES_AND_SOCKETS.md
 
 # Локальный act / релиз
 .artifacts/

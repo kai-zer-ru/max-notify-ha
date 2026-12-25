@@ -102,11 +102,11 @@ send_photo:
           multiple: true
           reorder: true
     file:
-      description: "Local path (/config/..., /media/...) or image URL (http/https)"
+      description: "Local path (/config/..., /media/..., or allowlist_external_dirs) or image URL (http/https)"
       selector:
         text:
     files:
-      description: "List of local paths/URLs to send in one message (instead of file)"
+      description: "List of local paths (/config/..., /media/..., or allowlist_external_dirs) or URLs to send in one message (instead of file)"
       selector:
         object:
     caption:
@@ -210,11 +210,11 @@ send_video:
           multiple: true
           reorder: true
     file:
-      description: "Local path (/config/..., /media/...) or video URL (mp4, mov, webm, mkv)"
+      description: "Local path (/config/..., /media/..., or allowlist_external_dirs) or video URL (mp4, mov, webm, mkv)"
       selector:
         text:
     files:
-      description: "List of local paths/URLs to send in one message (instead of file)"
+      description: "List of local paths (/config/..., /media/..., or allowlist_external_dirs) or URLs to send in one message (instead of file)"
       selector:
         object:
     caption:
@@ -319,7 +319,7 @@ send_document:
           reorder: true
     file:
       required: true
-      description: "Local path or file URL — sent as document (file) in Max"
+      description: "Local path (/config/..., /media/..., or allowlist_external_dirs) or file URL — sent as document (file) in Max"
       selector:
         text:
     caption:

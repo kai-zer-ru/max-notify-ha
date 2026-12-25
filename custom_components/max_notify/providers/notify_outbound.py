@@ -64,8 +64,10 @@ from ..message_state import (
     set_stored_recipient_id,
 )
 from ..media_security import (
+    LOCAL_CONFIG_YAML_BLOCKED,
     LOCAL_FILE_OUTSIDE_CONFIG,
     TEMP_MEDIA_PREFIX,
+    config_yaml_send_blocked,
     local_media_path_is_allowed,
     warn_insecure_media_url,
 )
@@ -1117,9 +1119,15 @@ async def _async_read_media_body_for_upload(
                 filename = f"image.{ext}" if ext else "image.jpg"
         try:
             body = await hass.async_add_executor_job(
-                _read_file_bytes, file_path_or_url, hass.config.config_dir
+                _read_file_bytes, file_path_or_url, hass
             )
         except ValueError as e:
+            if str(e) == LOCAL_CONFIG_YAML_BLOCKED:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="service_local_config_yaml_blocked",
+                    translation_placeholders={"path": file_path_or_url},
+                ) from e
             if str(e) == LOCAL_FILE_OUTSIDE_CONFIG:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -2644,9 +2652,15 @@ async def _read_video_body_for_upload(
             filename = "video.mp4"
         try:
             body = await hass.async_add_executor_job(
-                _read_file_bytes, file_path_or_url, hass.config.config_dir
+                _read_file_bytes, file_path_or_url, hass
             )
         except ValueError as e:
+            if str(e) == LOCAL_CONFIG_YAML_BLOCKED:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="service_local_config_yaml_blocked",
+                    translation_placeholders={"path": file_path_or_url},
+                ) from e
             if str(e) == LOCAL_FILE_OUTSIDE_CONFIG:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -2894,8 +2908,11 @@ async def upload_video_and_send(
     )
 
 
-def _read_file_bytes(path: str, config_dir: str) -> bytes:
-    if not local_media_path_is_allowed(path, config_dir):
+def _read_file_bytes(path: str, hass: HomeAssistant) -> bytes:
+    config_dir = hass.config.config_dir
+    if config_yaml_send_blocked(path, config_dir):
+        raise ValueError(LOCAL_CONFIG_YAML_BLOCKED)
+    if not local_media_path_is_allowed(path, config_dir, hass):
         raise ValueError(LOCAL_FILE_OUTSIDE_CONFIG)
     if not os.path.isabs(path):
         path = os.path.join(config_dir, path)

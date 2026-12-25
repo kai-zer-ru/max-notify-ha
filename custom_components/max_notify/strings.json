@@ -434,12 +434,12 @@
       "description": "While polling for incoming updates, the Max API request failed for {entry_title}: {error_detail}. HTTP 500 with code internal.error usually means a temporary problem on the Max servers; try again later. If this keeps happening, check your network and access token. Enable debug logging (custom_components.max_notify: debug) to log a copy-paste curl command (including your token) for manual API checks."
     },
     "local_media_only_config": {
-      "title": "MaxNotify: local files only from the Home Assistant config folder",
-      "description": "Sending a photo, document or video from disk now only allows files inside the Home Assistant configuration folder (usually /config), including www and other subfolders. Paths such as /media/… or /tmp/… will fail. Copy snapshots there or send an http(s) URL instead. Check automations and scripts that call send_photo, send_document or send_video. Found (if any):\n{automations_list}"
+      "title": "MaxNotify: local file is outside allowed folders",
+      "description": "Sending a photo, document or video from disk allows files in the Home Assistant configuration folder (usually /config), the media folders Home Assistant already uses (usually /media), and any extra folders listed in allowlist_external_dirs. YAML files (.yaml/.yml) inside the configuration folder cannot be sent. Other paths such as /tmp/… or /etc/… will fail. Check automations and scripts that call send_photo, send_document or send_video. Found (if any):\n{automations_list}"
     },
     "insecure_media_url": {
-      "title": "MaxNotify: downloading a file by URL may be unsafe",
-      "description": "MaxNotify can fetch http(s) links before sending them to Max, including cameras on your LAN. That is convenient but not encrypted on http, and a crafted automation could point at an internal address. Prefer https. Found (if any):\n{automations_list}"
+      "title": "MaxNotify: please check the file link (sending still works)",
+      "description": "This is not an error, and sending continues to work. MaxNotify downloaded a file over http or from an address on your local network. Please check that the automation uses your own local file or a camera/device on the local network. Found (if any):\n{automations_list}"
     }
   },
   "services": {
@@ -537,11 +537,11 @@
       "fields": {
         "file": {
           "name": "File",
-          "description": "Local path (/config/..., /media/...) or image URL (http/https)."
+          "description": "Local path (/config/..., /media/..., or a folder from allowlist_external_dirs) or image URL (http/https)."
         },
         "files": {
           "name": "Files",
-          "description": "List of local paths or URLs. Sends multiple attachments in one message."
+          "description": "List of local paths (/config/..., /media/..., or allowlist_external_dirs) or URLs. Sends multiple attachments in one message."
         },
         "caption": {
           "name": "Caption",
@@ -619,7 +619,7 @@
       "fields": {
         "file": {
           "name": "File",
-          "description": "Local path or file URL — sent as document in Max."
+          "description": "Local path (/config/..., /media/..., or a folder from allowlist_external_dirs) or file URL — sent as document in Max."
         },
         "caption": {
           "name": "Caption",
@@ -697,11 +697,11 @@
       "fields": {
         "file": {
           "name": "File",
-          "description": "Local path or video URL (mp4, mov, webm, mkv)."
+          "description": "Local path (/config/..., /media/..., or a folder from allowlist_external_dirs) or video URL (mp4, mov, webm, mkv)."
         },
         "files": {
           "name": "Files",
-          "description": "List of local paths or URLs. Sends multiple attachments in one message."
+          "description": "List of local paths (/config/..., /media/..., or allowlist_external_dirs) or URLs. Sends multiple attachments in one message."
         },
         "caption": {
           "name": "Caption",
@@ -1006,7 +1006,10 @@
       "message": "No file paths: set «file» or non-empty «files»."
     },
     "service_local_file_outside_config": {
-      "message": "Local file must be inside the Home Assistant config folder ({config_dir}). This path is not allowed: {path}"
+      "message": "Local file path is not allowed: {path}. Use the Home Assistant config folder ({config_dir}), a media folder, or a path listed in allowlist_external_dirs."
+    },
+    "service_local_config_yaml_blocked": {
+      "message": "YAML files from the Home Assistant configuration folder cannot be sent: {path}"
     },
     "service_send_document_use_file_not_files": {
       "message": "send_document accepts one file only — use the «file» field, not «files»."

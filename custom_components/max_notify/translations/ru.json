@@ -434,12 +434,12 @@
       "description": "При опросе входящих обновлений запрос к API Max для «{entry_title}» завершился ошибкой: {error_detail}. HTTP 500 с кодом internal.error чаще всего означает временный сбой на стороне серверов Max — попробуйте позже. Если ошибка повторяется, проверьте сеть и токен доступа. Включите отладочные логи (custom_components.max_notify: debug) — в лог попадёт готовая команда curl (с токеном) для проверки API вручную."
     },
     "local_media_only_config": {
-      "title": "MaxNotify: локальные файлы только из папки конфигурации",
-      "description": "Фото, документ и видео с диска теперь можно брать только из папки конфигурации Home Assistant (обычно /config), включая подпапки вроде www. Пути вроде /media/… или /tmp/… больше не принимаются. Скопируйте снимки туда или отправляйте ссылку http(s). Проверьте автоматизации и скрипты с send_photo, send_document и send_video. Найдено (если есть):\n{automations_list}"
+      "title": "MaxNotify: локальный файл вне разрешённых папок",
+      "description": "Фото, документ и видео с диска можно брать из папки конфигурации Home Assistant (обычно /config), из каталогов медиа, которые HA уже использует (обычно /media), и из дополнительных папок в allowlist_external_dirs. YAML-файлы (.yaml/.yml) из папки конфигурации отправлять нельзя. Другие пути вроде /tmp/… или /etc/… не принимаются. Проверьте автоматизации и скрипты с send_photo, send_document и send_video. Найдено (если есть):\n{automations_list}"
     },
     "insecure_media_url": {
-      "title": "MaxNotify: скачивание файла по ссылке может быть небезопасным",
-      "description": "Интеграция может скачать файл по http(s) перед отправкой в Max, в том числе с камеры в домашней сети. Это удобно, но http не шифруется, а сценарий теоретически может указать внутренний адрес. Лучше https. Найдено (если есть):\n{automations_list}"
+      "title": "MaxNotify: проверьте ссылку на файл — отправка работает",
+      "description": "Это не ошибка, всё продолжает работать. Интеграция скачала файл по http или с адреса в локальной сети. Проверьте, что в автоматизации указан ваш локальный файл или камера/устройство в локальной сети. Найдено (если есть):\n{automations_list}"
     }
   },
   "services": {
@@ -537,11 +537,11 @@
       "fields": {
         "file": {
           "name": "Файл",
-          "description": "Локальный путь (/config/..., /media/...) или URL изображения (http/https)."
+          "description": "Локальный путь (/config/..., /media/... или папка из allowlist_external_dirs) или URL изображения (http/https)."
         },
         "files": {
           "name": "Файлы",
-          "description": "Список локальных путей или URL. Отправляет несколько вложений одним сообщением."
+          "description": "Список локальных путей (/config/..., /media/... или allowlist_external_dirs) или URL. Отправляет несколько вложений одним сообщением."
         },
         "caption": {
           "name": "Подпись",
@@ -619,7 +619,7 @@
       "fields": {
         "file": {
           "name": "Файл",
-          "description": "Локальный путь или URL файла — отправляется как документ в Max."
+          "description": "Локальный путь (/config/..., /media/... или папка из allowlist_external_dirs) или URL файла — отправляется как документ в Max."
         },
         "caption": {
           "name": "Подпись",
@@ -697,11 +697,11 @@
       "fields": {
         "file": {
           "name": "Файл",
-          "description": "Локальный путь или URL видео (mp4, mov, webm, mkv)."
+          "description": "Локальный путь (/config/..., /media/... или папка из allowlist_external_dirs) или URL видео (mp4, mov, webm, mkv)."
         },
         "files": {
           "name": "Файлы",
-          "description": "Список локальных путей или URL. Отправляет несколько вложений одним сообщением."
+          "description": "Список локальных путей (/config/..., /media/... или allowlist_external_dirs) или URL. Отправляет несколько вложений одним сообщением."
         },
         "caption": {
           "name": "Подпись",
@@ -1006,7 +1006,10 @@
       "message": "Не указаны файлы: задайте «file» или непустой список «files»."
     },
     "service_local_file_outside_config": {
-      "message": "Локальный файл должен лежать в папке конфигурации Home Assistant ({config_dir}). Этот путь нельзя: {path}"
+      "message": "Этот локальный путь нельзя отправить: {path}. Нужна папка конфигурации Home Assistant ({config_dir}), каталог медиа или путь из allowlist_external_dirs."
+    },
+    "service_local_config_yaml_blocked": {
+      "message": "YAML-файлы из папки конфигурации Home Assistant отправлять нельзя: {path}"
     },
     "service_send_document_use_file_not_files": {
       "message": "send_document принимает только один файл — используйте поле «file», а не «files»."
