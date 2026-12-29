@@ -546,6 +546,7 @@ async def test_send_photo_always_materializes_url_before_send(
     reg.async_get = MagicMock(side_effect=lambda eid: {"n1": ent1, "n2": ent2}[eid])
 
     local_path = "/tmp/max_notify_cached.jpg"
+    hass.async_add_executor_job = AsyncMock(side_effect=lambda func, *args: func(*args))
     with (
         patch(
             "custom_components.max_notify.services._resolve_entity_ids",
@@ -597,6 +598,7 @@ async def test_send_photo_always_materializes_url_before_send(
     for call in mock_upload.await_args_list:
         assert call.args[3] == local_path
         assert call.kwargs["file_paths_or_urls"] == [local_path]
+    hass.async_add_executor_job.assert_awaited_once_with(mock_cleanup, [local_path])
     mock_cleanup.assert_called_once_with([local_path])
 
 

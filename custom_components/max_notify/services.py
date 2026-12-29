@@ -1536,7 +1536,7 @@ async def _send_media(
                 message_format=message_format,
             )
     finally:
-        cleanup_temp_file_paths(temp_paths)
+        await hass.async_add_executor_job(cleanup_temp_file_paths, temp_paths)
 
 
 async def _send_photo(

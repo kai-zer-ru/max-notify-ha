@@ -70,6 +70,7 @@ async def test_materialize_always_downloads_remote_to_temp(hass) -> None:
 
 @pytest.mark.asyncio
 async def test_materialize_returns_none_on_download_failure(hass) -> None:
+    hass.async_add_executor_job = AsyncMock(side_effect=_run_in_executor)
     with (
         patch(
             "custom_components.max_notify.providers.notify_outbound.async_get_clientsession",
@@ -86,6 +87,7 @@ async def test_materialize_returns_none_on_download_failure(hass) -> None:
             media_kind="image",
         )
     assert out is None
+    hass.async_add_executor_job.assert_awaited_once_with(cleanup_temp_file_paths, [])
 
 
 @pytest.mark.asyncio

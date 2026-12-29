@@ -3013,7 +3013,7 @@ async def async_materialize_remote_file_sources(
                 _LOGGER.error(
                     "Не удалось скачать медиа во временный файл: %s", source
                 )
-                cleanup_temp_file_paths(temp_paths)
+                await hass.async_add_executor_job(cleanup_temp_file_paths, temp_paths)
                 return None
             body, _content_type, filename = read_out
             if not body:
@@ -3021,7 +3021,7 @@ async def async_materialize_remote_file_sources(
                     "Пустые данные медиа при скачивании во временный файл: %s",
                     source,
                 )
-                cleanup_temp_file_paths(temp_paths)
+                await hass.async_add_executor_job(cleanup_temp_file_paths, temp_paths)
                 return None
             path = await hass.async_add_executor_job(
                 _write_temp_media_file, body, filename
@@ -3036,7 +3036,7 @@ async def async_materialize_remote_file_sources(
                 len(body),
             )
     except Exception:
-        cleanup_temp_file_paths(temp_paths)
+        await hass.async_add_executor_job(cleanup_temp_file_paths, temp_paths)
         raise
 
     return resolved, temp_paths
