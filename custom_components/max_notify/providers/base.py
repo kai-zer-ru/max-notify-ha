@@ -984,8 +984,11 @@ class MaxNotifyIntegrationProvider:
         _ = hass, entry, headers, kind, size_bytes
         return None
 
-    def api_request_headers(self, token: str) -> dict[str, str]:
+    def api_request_headers(
+        self, token: str, hass: HomeAssistant | None = None
+    ) -> dict[str, str]:
         """Заголовки к API: токен как ввёл пользователь, без ``Bearer ``."""
+        _ = hass
         return {"Authorization": token}
 
     def max_attachments_per_message(self, entry: ConfigEntry) -> int | None:

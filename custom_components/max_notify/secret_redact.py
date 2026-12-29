@@ -3,6 +3,33 @@
 from __future__ import annotations
 
 import hashlib
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+
+def redact_url_for_log(value: str) -> str:
+    """URL для лога: без ``user:pass@``, значения параметров запроса скрыты."""
+    if not isinstance(value, str):
+        return value
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return value
+    if parsed.scheme not in ("http", "https", "ws", "wss"):
+        return value
+    host = parsed.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    netloc = f"{host}:{port}" if port else host
+    query = parsed.query
+    if query:
+        query = urlencode(
+            [(key, "***") for key, _ in parse_qsl(query, keep_blank_values=True)]
+        )
+    return urlunparse(parsed._replace(netloc=netloc, query=query))
 
 
 def fingerprint_token(token: str) -> str:

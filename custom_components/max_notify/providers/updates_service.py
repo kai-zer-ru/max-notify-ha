@@ -39,6 +39,7 @@ from ..update_dedupe import (
     RECEIVED_AT_FIELD,
     get_seen_keys,
 )
+from ..secret_redact import mask_token_for_log, redact_url_for_log
 from .registry import get_provider
 
 _LOGGER = get_logger()
@@ -53,7 +54,7 @@ def _updates_polling_issue_id(entry_id: str) -> str:
 def _format_updates_debug_curl(
     url: str, headers: dict[str, str], params: dict[str, Any]
 ) -> str:
-    """Single-line curl for DEBUG logs (includes Authorization token)."""
+    """Single-line curl for DEBUG logs; Authorization замаскирован."""
     pairs = sorted((str(k), str(v)) for k, v in params.items() if v is not None)
     qs = urlencode(pairs)
     full_url = f"{url}?{qs}" if qs else url
@@ -63,10 +64,11 @@ def _format_updates_debug_curl(
         "-v",
         "-X",
         "GET",
-        shlex.quote(full_url),
+        shlex.quote(redact_url_for_log(full_url)),
     ]
     for hk, hv in headers.items():
-        parts.extend(["-H", shlex.quote(f"{hk}: {hv}")])
+        shown = mask_token_for_log(hv) if hk.lower() == "authorization" else hv
+        parts.extend(["-H", shlex.quote(f"{hk}: {shown}")])
     return " ".join(parts)
 
 
@@ -612,12 +614,12 @@ async def async_run_polling_loop(hass: HomeAssistant, entry: ConfigEntry) -> Non
         )
 
         url = provider.updates_poll_url(entry, hass=hass)
-        headers = provider.api_request_headers(token)
+        headers = provider.api_request_headers(token, hass)
         if not logged_query:
             _LOGGER.info(
                 "GET /updates запись=%s url=%s параметры=%s",
                 entry_id,
-                url,
+                redact_url_for_log(url),
                 params,
             )
             logged_query = True

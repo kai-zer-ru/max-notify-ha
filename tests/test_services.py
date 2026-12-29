@@ -608,14 +608,15 @@ def test_sanitize_service_data_redacts_url_password() -> None:
 
     out = _sanitize_service_data_for_log(
         {
-            "file": "https://cam:s3cret@192.168.1.10/snap.jpg",
+            "file": "https://cam:s3cret@192.168.1.10/snap.jpg?token=qsecret",
             CONF_URL_AUTH_PASSWORD: "hunter2",
             "message": "ok",
         }
     )
     assert "s3cret" not in str(out)
     assert "hunter2" not in str(out)
-    assert out["file"] == "https://192.168.1.10/snap.jpg"
+    assert "qsecret" not in str(out)
+    assert out["file"] == "https://192.168.1.10/snap.jpg?token=%2A%2A%2A"
     assert out[CONF_URL_AUTH_PASSWORD] == "***"
     assert out["message"] == "ok"
 

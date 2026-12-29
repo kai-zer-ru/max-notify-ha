@@ -17,7 +17,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from ...const import CONF_ACCESS_TOKEN, normalize_access_token
 from ...log import get_logger
 from ...secret_redact import mask_token_for_log
-from .client_version import integration_major_minor_version
+from ...secret_redact import redact_url_for_log
+from .client_version import client_major_minor_version
 from .const import (
     A161_CLIENT_VERSION_HEADER,
     CONF_A161_WEBSOCKET_URL,
@@ -54,11 +55,12 @@ def resolve_websocket_url(
 def build_websocket_connect_kwargs(
     token: str,
     caps: A161RemoteCapabilities,
+    hass: HomeAssistant | None = None,
 ) -> dict[str, Any]:
     """Заголовки/params для aiohttp ws_connect."""
     kwargs: dict[str, Any] = {}
     headers = {
-        A161_CLIENT_VERSION_HEADER: integration_major_minor_version(),
+        A161_CLIENT_VERSION_HEADER: client_major_minor_version(hass),
     }
     method = (caps.websocket_auth_method or "header").lower()
     if method == "header":
@@ -81,12 +83,13 @@ def _format_ws_debug_connect(
     url: str,
     token: str,
     caps: A161RemoteCapabilities,
+    hass: HomeAssistant | None = None,
 ) -> str:
     """Команда для DEBUG (как curl у GET /updates), токен замаскирован."""
     method = (caps.websocket_auth_method or "header").lower()
     masked = mask_token_for_log(token)
-    parts = ["websocat", shlex.quote(url)]
-    version = integration_major_minor_version()
+    parts = ["websocat", shlex.quote(redact_url_for_log(url))]
+    version = client_major_minor_version(hass)
     parts.extend(
         ["-H", shlex.quote(f"{A161_CLIENT_VERSION_HEADER}: {version}")]
     )
@@ -248,7 +251,7 @@ async def async_run_websocket_loop(hass: HomeAssistant, entry: ConfigEntry) -> N
                 entry_id,
                 caps.token_active,
                 caps.websocket_available,
-                url,
+                redact_url_for_log(url),
                 caps.websocket_heartbeat_seconds,
                 caps.websocket_reconnect_min_seconds,
                 caps.websocket_reconnect_max_seconds,
@@ -277,14 +280,16 @@ async def async_run_websocket_loop(hass: HomeAssistant, entry: ConfigEntry) -> N
                 return
 
             session = async_get_clientsession(hass)
-            connect_kwargs = build_websocket_connect_kwargs(token, caps)
+            connect_kwargs = build_websocket_connect_kwargs(token, caps, hass)
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug(
                     "a161 WS подключение запись=%s:\n%s",
                     entry_id,
-                    _format_ws_debug_connect(url, token, caps),
+                    _format_ws_debug_connect(url, token, caps, hass),
                 )
-            _LOGGER.info("a161 WS connect %s запись=%s", url, entry_id)
+            _LOGGER.info(
+                "a161 WS connect %s запись=%s", redact_url_for_log(url), entry_id
+            )
             async with session.ws_connect(url, heartbeat=None, **connect_kwargs) as ws:
                 backoff = float(caps.websocket_reconnect_min_seconds)
                 _LOGGER.info(

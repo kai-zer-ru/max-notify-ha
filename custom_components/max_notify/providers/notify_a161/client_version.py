@@ -2,42 +2,59 @@
 
 from __future__ import annotations
 
-import json
 import re
-from functools import lru_cache
-from pathlib import Path
 
+from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
+
+from ...const import DOMAIN
 from .const import A161_CLIENT_VERSION_HEADER
 
-_MANIFEST_PATH = Path(__file__).resolve().parents[2] / "manifest.json"
 _MAJOR_MINOR = re.compile(r"^v?(\d+)\.(\d+)")
+_VERSION_KEY = f"{DOMAIN}_client_major_minor"
+_UNKNOWN_VERSION = "0.0"
 
 
 def major_minor_version(version: str) -> str:
     """``2.3.0-beta3`` → ``2.3``; без патча и суффикса."""
     match = _MAJOR_MINOR.match((version or "").strip())
     if not match:
-        return "0.0"
+        return _UNKNOWN_VERSION
     return f"{match.group(1)}.{match.group(2)}"
 
 
-@lru_cache(maxsize=1)
-def integration_major_minor_version() -> str:
-    """МАЖОР.МИНОР из ``manifest.json``."""
+async def async_load_client_version(hass: HomeAssistant) -> str:
+    """Один раз при настройке взять версию из загрузчика HA, без чтения файла в цикле событий."""
+    cached = hass.data.get(_VERSION_KEY)
+    if isinstance(cached, str) and cached:
+        return cached
     try:
-        data = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, TypeError):
-        return "0.0"
-    return major_minor_version(str(data.get("version") or ""))
+        integration = await async_get_integration(hass, DOMAIN)
+        version = major_minor_version(str(integration.version or ""))
+    except Exception:
+        version = _UNKNOWN_VERSION
+    hass.data[_VERSION_KEY] = version
+    return version
+
+
+def client_major_minor_version(hass: HomeAssistant | None) -> str:
+    """Версия, загруженная при настройке; до загрузки — ``0.0``."""
+    data = getattr(hass, "data", None)
+    cached = data.get(_VERSION_KEY) if isinstance(data, dict) else None
+    if isinstance(cached, str) and cached:
+        return cached
+    return _UNKNOWN_VERSION
 
 
 def a161_request_headers(
-    token: str, extra: dict[str, str] | None = None
+    hass: HomeAssistant | None,
+    token: str,
+    extra: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Authorization + версия клиента; extra поверх (Content-Type и т.п.)."""
     headers = {
         "Authorization": token,
-        A161_CLIENT_VERSION_HEADER: integration_major_minor_version(),
+        A161_CLIENT_VERSION_HEADER: client_major_minor_version(hass),
     }
     if extra:
         headers.update(extra)

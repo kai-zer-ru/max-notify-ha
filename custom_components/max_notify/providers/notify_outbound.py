@@ -63,6 +63,7 @@ from ..message_state import (
     set_last_outgoing_message_id,
     set_stored_recipient_id,
 )
+from ..secret_redact import redact_url_for_log
 from ..media_security import (
     LOCAL_CONFIG_YAML_BLOCKED,
     LOCAL_FILE_OUTSIDE_CONFIG,
@@ -83,9 +84,11 @@ _CHAT_ID_KEY = "chat_id"
 _USER_ID_KEY = "user_id"
 
 
-def _api_headers(entry: ConfigEntry, token: str, **extra: str) -> dict[str, str]:
+def _api_headers(
+    entry: ConfigEntry, token: str, hass: HomeAssistant | None = None, **extra: str
+) -> dict[str, str]:
     """Authorization и доп. заголовки провайдера (a161 — версия клиента)."""
-    headers = dict(get_provider(entry).api_request_headers(token))
+    headers = dict(get_provider(entry).api_request_headers(token, hass))
     headers.update(extra)
     return headers
 
@@ -1189,7 +1192,7 @@ async def _post_message_with_retry(
         _LOGGER.info(
             "Отправка %s: url=%s попыток=%s вложений=%s типы_вложений=%s",
             log_label,
-            url,
+            redact_url_for_log(url),
             n,
             att_count,
             att_types,
@@ -1367,7 +1370,7 @@ async def delete_message(
     base = _api_base_url_for_entry(entry)
     prov = get_provider(entry)
     url = prov.build_delete_message_url(base, API_PATH_MESSAGES, mid)
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     session = async_get_clientsession(hass)
     await async_acquire_outbound_api_slot(hass)
     try:
@@ -1436,7 +1439,7 @@ async def edit_message(
     if not mid:
         _LOGGER.error("edit_message: пустой message_id")
         return False
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     headers["Content-Type"] = "application/json"
     payload: dict[str, Any] = {}
     msg_format = format or entry.data.get(CONF_MESSAGE_FORMAT, "text")
@@ -1759,7 +1762,7 @@ async def _get_bot_user_id(
 ) -> int | None:
     url = f"{base_url}{API_PATH_ME}"
     session = async_get_clientsession(hass)
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     try:
         await async_acquire_outbound_api_slot(hass)
         async with session.get(
@@ -1840,7 +1843,7 @@ async def find_last_outgoing_message_id(
         return None
 
     session = async_get_clientsession(hass)
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     chat_ids = [recipient_id]
 
     bot_user_id = await _get_bot_user_id(
@@ -1949,7 +1952,7 @@ async def list_message_ids_in_period(
     else:
         variants.append({**params_ms, "count": "100"})
     url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     session = async_get_clientsession(hass)
     seen: set[str] = set()
     out: list[str] = []
@@ -1968,7 +1971,7 @@ async def list_message_ids_in_period(
                         "GET /messages для удаления по диапазону: ошибка код=%s url=%s "
                         "параметры=%s фрагмент_ответа=%s",
                         resp.status,
-                        url,
+                        redact_url_for_log(url),
                         params,
                         (body_text or "")[:400],
                     )
@@ -2038,7 +2041,7 @@ async def send_message(
         ]
     apply_notify(payload, notify)
 
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     session = async_get_clientsession(hass)
     store_rid = _coerce_recipient_id_for_message_store(recipient)
 
@@ -2174,7 +2177,7 @@ async def _upload_media_and_send(
     msg_url, _ = result
 
     session = async_get_clientsession(hass)
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
 
     upload_type = attachment_type
 
@@ -2414,7 +2417,7 @@ async def _upload_media_and_send(
             async with session.post(
                 upload_url,
                 data=form,
-                headers=_api_headers(entry, token),
+                headers=_api_headers(entry, token, hass),
                 timeout=aiohttp.ClientTimeout(total=60),
             ) as resp:
                 upload_body = await resp.text()
@@ -2719,7 +2722,7 @@ async def upload_video_and_send(
     store_vid = _coerce_recipient_id_for_message_store(recipient)
 
     session = async_get_clientsession(hass)
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
 
     prov = get_provider(entry)
     max_vid = _effective_upload_limit_bytes(hass, entry, media_kind="video")
@@ -3011,7 +3014,8 @@ async def async_materialize_remote_file_sources(
                 )
             if read_out is None:
                 _LOGGER.error(
-                    "Не удалось скачать медиа во временный файл: %s", source
+                    "Не удалось скачать медиа во временный файл: %s",
+                    redact_url_for_log(source),
                 )
                 await hass.async_add_executor_job(cleanup_temp_file_paths, temp_paths)
                 return None
@@ -3019,7 +3023,7 @@ async def async_materialize_remote_file_sources(
             if not body:
                 _LOGGER.error(
                     "Пустые данные медиа при скачивании во временный файл: %s",
-                    source,
+                    redact_url_for_log(source),
                 )
                 await hass.async_add_executor_job(cleanup_temp_file_paths, temp_paths)
                 return None
@@ -3031,7 +3035,7 @@ async def async_materialize_remote_file_sources(
             _LOGGER.info(
                 "Медиа сохранено во временный файл перед отправкой: "
                 "источник=%s путь=%s размер=%s",
-                source,
+                redact_url_for_log(source),
                 path,
                 len(body),
             )
@@ -3089,20 +3093,22 @@ async def entity_send_plain_message(
     url, _ = resolved
     store_rid = _coerce_recipient_id_for_message_store(recipient)
 
-    headers = _api_headers(entry, token)
+    headers = _api_headers(entry, token, hass)
     headers["Content-Type"] = "application/json"
     session = async_get_clientsession(hass)
 
     _LOGGER.debug(
         "Повторы отправки в Max: url=%s ключи_тела=%s макс_попыток=5",
-        url,
+        redact_url_for_log(url),
         list(payload.keys()),
     )
 
     async def _send_attempts() -> bool:
         last_error: Exception | None = None
         for attempt in range(1, 6):
-            _LOGGER.debug("Попытка отправки в Max %s/5: url=%s", attempt, url)
+            _LOGGER.debug(
+                "Попытка отправки в Max %s/5: url=%s", attempt, redact_url_for_log(url)
+            )
             try:
                 await async_acquire_outbound_api_slot(hass)
                 async with session.post(
@@ -3117,7 +3123,7 @@ async def entity_send_plain_message(
                             "Отправка в Max API не удалась: код=%s тело=%s url=%s",
                             resp.status,
                             body[:500],
-                            url,
+                            redact_url_for_log(url),
                         )
                         if resp.status == 403 and "chatId" in body and "user_id=" in url:
                             _LOGGER.info(
@@ -3175,7 +3181,7 @@ async def entity_send_plain_message(
         _LOGGER.error(
             "Отправка сообщения в Max не удалась после 5 попыток: ошибка=%r url=%s запись=%s",
             last_error,
-            url,
+            redact_url_for_log(url),
             entry.entry_id,
         )
         raise ServiceValidationError(

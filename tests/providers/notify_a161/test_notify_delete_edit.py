@@ -6,10 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from custom_components.max_notify.const import INTEGRATION_TYPE_NOTIFY_A161
-from custom_components.max_notify.providers.notify_a161.client_version import (
-    integration_major_minor_version,
-)
+from custom_components.max_notify.const import DOMAIN, INTEGRATION_TYPE_NOTIFY_A161
 from custom_components.max_notify.providers.notify_a161.const import (
     A161_CLIENT_VERSION_HEADER,
     API_BASE_URL as API_BASE_URL_NOTIFY_A161,
@@ -22,6 +19,7 @@ class TestDeleteMessageNotifyA161:
     async def test_delete_sends_request_without_api_version(
         self, hass, mock_config_entry
     ) -> None:
+        hass.data[f"{DOMAIN}_client_major_minor"] = "2.4"
         mock_config_entry.data = {
             "access_token": "token",
             "message_format": "text",
@@ -48,7 +46,7 @@ class TestDeleteMessageNotifyA161:
             assert "v=" not in called_url
             headers = mock_ctx.delete.call_args.kwargs["headers"]
             assert headers["Authorization"] == "token"
-            assert headers[A161_CLIENT_VERSION_HEADER] == integration_major_minor_version()
+            assert headers[A161_CLIENT_VERSION_HEADER] == "2.4"
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-"""Проверка локальных путей медиа (/config, allowlist HA) и предупреждения по URL."""
+"""Проверка локальных путей медиа (allowlist HA) и предупреждения по URL."""
 
 from __future__ import annotations
 
@@ -94,14 +94,15 @@ def local_media_path_is_allowed(
     config_dir: str,
     hass: HomeAssistant | None = None,
 ) -> bool:
-    """Локальный файл: config_dir, allowlist HA или наш временный max_notify_*."""
+    """Локальный файл: allowlist HA (media, www, allowlist_external_dirs) или наш временный max_notify_*.
+
+    Весь каталог конфигурации не разрешён: там лежат .storage, база и secrets.yaml.
+    """
     real = resolve_local_media_path(path, config_dir)
     if not real:
         return False
     if _is_under_root(real, config_dir) and _is_yaml_filename(real):
         return False
-    if _is_under_root(real, config_dir):
-        return True
     tmp_root = tempfile.gettempdir()
     if _is_under_root(real, tmp_root) and os.path.basename(real).startswith(
         TEMP_MEDIA_PREFIX
@@ -113,7 +114,7 @@ def local_media_path_is_allowed(
 def ensure_local_media_sources_allowed(
     hass: HomeAssistant, sources: list[str]
 ) -> None:
-    """Отклонить локальные пути вне config_dir и штатного allowlist HA."""
+    """Отклонить локальные пути вне штатного allowlist HA."""
     config_dir = getattr(getattr(hass, "config", None), "config_dir", None)
     if not isinstance(config_dir, str) or not config_dir:
         return

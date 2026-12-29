@@ -357,8 +357,10 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
     ) -> bool:
         return polling_requested
 
-    def api_request_headers(self, token: str) -> dict[str, str]:
-        return a161_request_headers(token)
+    def api_request_headers(
+        self, token: str, hass: HomeAssistant | None = None
+    ) -> dict[str, str]:
+        return a161_request_headers(hass, token)
 
     def extract_updates_from_poll_json(self, data: Any) -> list[dict[str, Any]]:
         return a161_extract_updates_from_payload(data)
@@ -822,6 +824,9 @@ class NotifyA161IntegrationProvider(MaxNotifyIntegrationProvider):
         log = get_logger()
         t0 = time.monotonic()
         log.debug("a161 prepare start entry=%s", entry.entry_id)
+        from .client_version import async_load_client_version
+
+        await async_load_client_version(hass)
         options = dict(entry.options or {})
         if options.get(CONF_RECEIVE_MODE) == RECEIVE_MODE_POLLING:
             options[CONF_RECEIVE_MODE] = RECEIVE_MODE_LONG_POLLING

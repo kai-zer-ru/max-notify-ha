@@ -1,4 +1,4 @@
-"""Проверка путей /config, allowlist HA и признаков небезопасного URL медиа."""
+"""Проверка локальных путей: allowlist HA, запрет каталога конфигурации, небезопасные URL."""
 
 from __future__ import annotations
 
@@ -27,24 +27,35 @@ def _hass_with_allowlist(*allowed_prefixes: str) -> SimpleNamespace:
     return SimpleNamespace(config=SimpleNamespace(is_allowed_path=is_allowed_path))
 
 
-def test_local_path_allows_config_and_relative() -> None:
-    config_dir = "/config"
-    assert local_media_path_is_allowed("/config/www/cam.jpg", config_dir)
-    assert local_media_path_is_allowed("www/cam.jpg", config_dir)
-    assert local_media_path_is_allowed("/config/shots/cam.jpg", config_dir)
+def test_config_dir_is_not_allowed_as_a_whole() -> None:
+    hass = _hass_with_allowlist("/config/www", "/media")
+    assert not local_media_path_is_allowed("/config/shots/cam.jpg", "/config", hass)
+    assert not local_media_path_is_allowed("shots/cam.jpg", "/config", hass)
+    assert not local_media_path_is_allowed("/config/.storage/auth", "/config", hass)
+    assert not local_media_path_is_allowed(
+        "/config/.storage/core.config_entries", "/config", hass
+    )
+    assert not local_media_path_is_allowed("/config/home-assistant_v2.db", "/config", hass)
+    assert not local_media_path_is_allowed("/config/www/../.storage/auth", "/config", hass)
 
 
-def test_local_path_rejects_media_and_etc_without_hass() -> None:
-    config_dir = "/config"
-    assert not local_media_path_is_allowed("/media/cam.jpg", config_dir)
-    assert not local_media_path_is_allowed("/etc/passwd", config_dir)
-    assert not local_media_path_is_allowed("/config/../etc/passwd", config_dir)
+def test_config_www_and_relative_allowed_via_allowlist() -> None:
+    hass = _hass_with_allowlist("/config/www", "/media")
+    assert local_media_path_is_allowed("/config/www/cam.jpg", "/config", hass)
+    assert local_media_path_is_allowed("www/cam.jpg", "/config", hass)
+
+
+def test_without_hass_only_own_temp_files_allowed() -> None:
+    assert not local_media_path_is_allowed("/config/www/cam.jpg", "/config")
+    assert not local_media_path_is_allowed("/media/cam.jpg", "/config")
+    assert not local_media_path_is_allowed("/etc/passwd", "/config")
+    assert not local_media_path_is_allowed("/config/../etc/passwd", "/config")
 
 
 def test_local_path_allows_ha_media_when_allowlisted() -> None:
     hass = _hass_with_allowlist("/media")
     assert local_media_path_is_allowed("/media/cam.jpg", "/config", hass)
-    assert local_media_path_is_allowed("/config/shots/cam.jpg", "/config", hass)
+    assert not local_media_path_is_allowed("/config/shots/cam.jpg", "/config", hass)
     assert not local_media_path_is_allowed("/etc/passwd", "/config", hass)
     assert not local_media_path_is_allowed("/media/../etc/passwd", "/config", hass)
     assert not local_media_path_is_allowed("/share/clip.mp4", "/config", hass)
@@ -71,16 +82,16 @@ def test_magicmock_is_allowed_path_does_not_open_etc() -> None:
     hass = MagicMock()
     hass.config.is_allowed_path.return_value = MagicMock()
     assert not local_media_path_is_allowed("/etc/passwd", "/config", hass)
+    assert not local_media_path_is_allowed("/config/cam.jpg", "/config", hass)
 
 
-def test_config_yaml_is_blocked_everywhere_under_config() -> None:
+def test_config_yaml_is_blocked_even_in_www() -> None:
     hass = _hass_with_allowlist("/config/www", "/media")
     assert not local_media_path_is_allowed("/config/secrets.yaml", "/config", hass)
-    assert not local_media_path_is_allowed("/config/configuration.yaml", "/config")
-    assert not local_media_path_is_allowed("/config/packages/lights.yaml", "/config")
+    assert not local_media_path_is_allowed("/config/configuration.yaml", "/config", hass)
     assert not local_media_path_is_allowed("/config/www/note.yml", "/config", hass)
-    assert not local_media_path_is_allowed("secrets.yaml", "/config")
-    assert not local_media_path_is_allowed("/config/SECRETS.YAML", "/config")
+    assert not local_media_path_is_allowed("secrets.yaml", "/config", hass)
+    assert not local_media_path_is_allowed("/config/SECRETS.YAML", "/config", hass)
     assert local_media_path_is_allowed("/config/www/cam.jpg", "/config", hass)
     assert local_media_path_is_allowed("/media/notes.yaml", "/config", hass)
 

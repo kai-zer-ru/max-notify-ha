@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID
@@ -29,6 +29,7 @@ except ImportError:
 
 from .helpers import resolve_service_inline_keyboard
 from .media_security import ensure_local_media_sources_allowed
+from .secret_redact import redact_url_for_log
 from .notify import (
     delete_messages,
     delete_last_outgoing_message,
@@ -242,18 +243,6 @@ _SENSITIVE_SERVICE_FIELDS = frozenset(
 )
 
 
-def _redact_url_userinfo(value: str) -> str:
-    """Убрать user:pass из URL; не трогать обычные пути."""
-    parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https"):
-        return value
-    if parsed.username is None and parsed.password is None:
-        return value
-    host = parsed.hostname or ""
-    netloc = f"{host}:{parsed.port}" if parsed.port else host
-    return urlunparse(parsed._replace(netloc=netloc))
-
-
 def _sanitize_log_value(key: str, value: Any) -> Any:
     if key in _SENSITIVE_SERVICE_FIELDS:
         return "***"
@@ -262,7 +251,7 @@ def _sanitize_log_value(key: str, value: Any) -> Any:
     if isinstance(value, list):
         return [_sanitize_log_value(key, item) for item in value]
     if isinstance(value, str):
-        redacted = _redact_url_userinfo(value)
+        redacted = redact_url_for_log(value)
         if len(redacted) > 500:
             return f"{redacted[:500]}...<truncated>"
         return redacted
@@ -1429,7 +1418,7 @@ async def _send_media(
         "сущности=%s запись=%s recipient_id=%s попыток=%s "
         "ssl_отключен=%s тип_авторизации=%s кнопки=%s",
         log_name,
-        _redact_url_userinfo(file_paths_or_urls[0]),
+        redact_url_for_log(file_paths_or_urls[0]),
         len(file_paths_or_urls),
         bool(caption),
         entity_ids,

@@ -40,6 +40,12 @@ from .webhook import (
     register_webhook,
     unregister_webhook,
 )
+from .webhook_secret import (
+    generate_webhook_secret,
+    persist_webhook_secret,
+    stored_webhook_secret,
+    webhook_secret_is_usable,
+)
 
 _LOGGER = get_logger()
 
@@ -109,6 +115,13 @@ def _ensure_webhook_view_registered(hass: HomeAssistant) -> None:
         return
     hass.http.register_view(MaxNotifyWebHookView())
     _ensure_webhook_view_registered._registered = True
+
+
+def _ensure_webhook_secret_stored(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Старые записи без секрета: создать и сохранить до приёма запросов."""
+    if webhook_secret_is_usable(stored_webhook_secret(entry)):
+        return
+    persist_webhook_secret(hass, entry, generate_webhook_secret())
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -213,6 +226,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entry.entry_id,
         )
         _ensure_webhook_view_registered(hass)
+        _ensure_webhook_secret_stored(hass, entry)
         await register_webhook(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, [Platform.NOTIFY])

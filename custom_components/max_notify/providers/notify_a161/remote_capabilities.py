@@ -646,7 +646,7 @@ async def _http_get_me_capabilities(
     t0 = time.monotonic()
     async with session.get(
         url,
-        headers=a161_request_headers(token),
+        headers=a161_request_headers(hass, token),
         timeout=timeout,
     ) as resp:
         elapsed = time.monotonic() - t0

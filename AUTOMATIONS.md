@@ -649,7 +649,7 @@ actions:
     data:
       config_entry_id: "01KH6B15CHBAT3E3Q4TJRVGBSY"
       recipient_id: -70955246010435
-      file: "/config/reports/daily.pdf"
+      file: "/media/reports/daily.pdf"
       caption: "Ежедневный отчет"
       count_requests: 8
       # Кнопки с документом нельзя — ограничение API Max (см. ACTIONS.md).
@@ -675,7 +675,7 @@ actions:
     data:
       config_entry_id: "{{ trigger.event.data.config_entry_id }}"
       recipient_id: "{{ trigger.event.data.recipient_id }}"
-      file: "/config/reports/daily.pdf"
+      file: "/media/reports/daily.pdf"
       caption: "Отчет по запросу"
 mode: single
 ```

@@ -221,6 +221,8 @@ async def async_register_platform_webhook(
         "update_types": list(provider.update_types_receive),
     }
     secret = resolve_secret_for_subscription(entry)
+    # Сохранить до POST: Max может прислать первый запрос раньше, чем придёт ответ.
+    persist_webhook_secret(hass, entry, secret)
     body["secret"] = secret
 
     api_url = f"{provider.api_base_url}{API_PATH_SUBSCRIPTIONS}"
@@ -243,7 +245,6 @@ async def async_register_platform_webhook(
             if resp.status == 200:
                 data = await resp.json()
                 if data.get("success") is True:
-                    persist_webhook_secret(hass, entry, secret)
                     _LOGGER.info(
                         "WebHook зарегистрирован в Max API: запись=%s url=%s",
                         entry.entry_id,
@@ -328,8 +329,9 @@ async def async_handle_inbound_webhook_post(
 
     secret = stored_webhook_secret(entry)
     received = request.headers.get(WEBHOOK_SECRET_HEADER)
-    if webhook_secret_is_usable(secret) and not webhook_secrets_match(secret, received):
-        _LOGGER.warning("Неверный секрет WebHook для записи %s", entry.entry_id)
+    # Без сохранённого секрета запрос не принимается: иначе любой, кто знает URL, шлёт события.
+    if not webhook_secret_is_usable(secret) or not webhook_secrets_match(secret, received):
+        _LOGGER.warning("Неверный или отсутствующий секрет WebHook для записи %s", entry.entry_id)
         return web.Response(status=401, text="unauthorized")
 
     _LOGGER.debug(

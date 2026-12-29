@@ -133,7 +133,7 @@ def test_persist_skips_same_secret(hass, mock_config_entry) -> None:
 
 
 @pytest.mark.asyncio
-async def test_inbound_legacy_empty_secret_still_accepted(hass, mock_config_entry) -> None:
+async def test_inbound_empty_secret_rejected(hass, mock_config_entry) -> None:
     mock_config_entry.options = {
         CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK,
         CONF_WEBHOOK_SECRET: "",
@@ -146,29 +146,38 @@ async def test_inbound_legacy_empty_secret_still_accepted(hass, mock_config_entr
     with patch(
         "custom_components.max_notify.providers.official.webhook_api.async_process_update",
         new=AsyncMock(),
-    ):
+    ) as process:
         resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
-    assert resp.status == 200
-    hass.async_create_task.assert_called()
+    assert resp.status == 401
+    process.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_inbound_legacy_short_secret_still_accepted(hass, mock_config_entry) -> None:
+async def test_inbound_short_secret_rejected(hass, mock_config_entry) -> None:
     mock_config_entry.options = {
         CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK,
         CONF_WEBHOOK_SECRET: "ab",
     }
     request = MagicMock()
-    request.headers = {}
-    request.json = AsyncMock(
-        return_value={"update_type": "message_created", "message": {}}
-    )
-    with patch(
-        "custom_components.max_notify.providers.official.webhook_api.async_process_update",
-        new=AsyncMock(),
-    ):
-        resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
-    assert resp.status == 200
+    request.headers = {WEBHOOK_SECRET_HEADER: "ab"}
+    resp = await async_handle_inbound_webhook_post(hass, mock_config_entry, request)
+    assert resp.status == 401
+
+
+def test_setup_stores_missing_webhook_secret(hass, mock_config_entry) -> None:
+    from custom_components.max_notify import _ensure_webhook_secret_stored
+
+    mock_config_entry.options = {CONF_RECEIVE_MODE: RECEIVE_MODE_WEBHOOK}
+
+    def _update(entry, options):
+        entry.options = options
+
+    hass.config_entries.async_update_entry = MagicMock(side_effect=_update)
+    _ensure_webhook_secret_stored(hass, mock_config_entry)
+    assert webhook_secret_is_usable(mock_config_entry.options[CONF_WEBHOOK_SECRET])
+    saved = mock_config_entry.options[CONF_WEBHOOK_SECRET]
+    _ensure_webhook_secret_stored(hass, mock_config_entry)
+    assert mock_config_entry.options[CONF_WEBHOOK_SECRET] == saved
 
 
 @pytest.mark.asyncio

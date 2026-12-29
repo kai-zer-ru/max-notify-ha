@@ -435,7 +435,7 @@
     },
     "local_media_only_config": {
       "title": "MaxNotify: локальный файл вне разрешённых папок",
-      "description": "Фото, документ и видео с диска можно брать из папки конфигурации Home Assistant (обычно /config), из каталогов медиа, которые HA уже использует (обычно /media), и из дополнительных папок в allowlist_external_dirs. YAML-файлы (.yaml/.yml) из папки конфигурации отправлять нельзя. Другие пути вроде /tmp/… или /etc/… не принимаются. Проверьте автоматизации и скрипты с send_photo, send_document и send_video. Найдено (если есть):\n{automations_list}"
+      "description": "Фото, документ и видео с диска можно брать из каталогов медиа, которые HA уже использует (обычно /media), из папки www внутри папки конфигурации (/config/www) и из дополнительных папок в allowlist_external_dirs. Другие файлы из папки конфигурации — .storage, базу данных, YAML (.yaml/.yml) — отправлять нельзя. Другие пути вроде /tmp/… или /etc/… не принимаются. Проверьте автоматизации и скрипты с send_photo, send_document и send_video. Найдено (если есть):\n{automations_list}"
     },
     "insecure_media_url": {
       "title": "MaxNotify: проверьте ссылку на файл — отправка работает",
@@ -537,11 +537,11 @@
       "fields": {
         "file": {
           "name": "Файл",
-          "description": "Локальный путь (/config/..., /media/... или папка из allowlist_external_dirs) или URL изображения (http/https)."
+          "description": "Локальный путь (/media/..., /config/www/... или папка из allowlist_external_dirs) или URL изображения (http/https)."
         },
         "files": {
           "name": "Файлы",
-          "description": "Список локальных путей (/config/..., /media/... или allowlist_external_dirs) или URL. Отправляет несколько вложений одним сообщением."
+          "description": "Список локальных путей (/media/..., /config/www/... или allowlist_external_dirs) или URL. Отправляет несколько вложений одним сообщением."
         },
         "caption": {
           "name": "Подпись",
@@ -619,7 +619,7 @@
       "fields": {
         "file": {
           "name": "Файл",
-          "description": "Локальный путь (/config/..., /media/... или папка из allowlist_external_dirs) или URL файла — отправляется как документ в Max."
+          "description": "Локальный путь (/media/..., /config/www/... или папка из allowlist_external_dirs) или URL файла — отправляется как документ в Max."
         },
         "caption": {
           "name": "Подпись",
@@ -697,11 +697,11 @@
       "fields": {
         "file": {
           "name": "Файл",
-          "description": "Локальный путь (/config/..., /media/... или папка из allowlist_external_dirs) или URL видео (mp4, mov, webm, mkv)."
+          "description": "Локальный путь (/media/..., /config/www/... или папка из allowlist_external_dirs) или URL видео (mp4, mov, webm, mkv)."
         },
         "files": {
           "name": "Файлы",
-          "description": "Список локальных путей (/config/..., /media/... или allowlist_external_dirs) или URL. Отправляет несколько вложений одним сообщением."
+          "description": "Список локальных путей (/media/..., /config/www/... или allowlist_external_dirs) или URL. Отправляет несколько вложений одним сообщением."
         },
         "caption": {
           "name": "Подпись",
@@ -997,7 +997,7 @@
       "message": "Логин и пароль используются только с url_auth_type «basic» или «digest»."
     },
     "service_files_not_list": {
-      "message": "Параметр «files» должен быть списком YAML с путями или URL, например files: [\"/config/file.jpg\"]."
+      "message": "Параметр «files» должен быть списком YAML с путями или URL, например files: [\"/media/file.jpg\"]."
     },
     "service_files_items_not_strings": {
       "message": "Каждый элемент в «files» должен быть текстовым путём или URL."
@@ -1006,7 +1006,7 @@
       "message": "Не указаны файлы: задайте «file» или непустой список «files»."
     },
     "service_local_file_outside_config": {
-      "message": "Этот локальный путь нельзя отправить: {path}. Нужна папка конфигурации Home Assistant ({config_dir}), каталог медиа или путь из allowlist_external_dirs."
+      "message": "Этот локальный путь нельзя отправить: {path}. Нужен каталог медиа, {config_dir}/www или путь из allowlist_external_dirs."
     },
     "service_local_config_yaml_blocked": {
       "message": "YAML-файлы из папки конфигурации Home Assistant отправлять нельзя: {path}"
