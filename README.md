@@ -262,7 +262,7 @@ logger:
 ## Где взять токен и ID
 
 - **Токен официального бота:** кабинет разработчика Max → ваш бот → раздел про интеграцию / API.
-- **User ID и Chat ID:** например бот [CHECK ID](https://max.ru/id222312277810_1_bot) в Max (по пересланному сообщению). Список чатов через `GET /chats` с июня 2026 **недоступен** — `chat_id` группы/канала берут из событий (`bot_added`, `message_created` и т.п.) при WebHook ([POST /subscriptions](https://dev.max.ru/docs-api/methods/POST/subscriptions)) или Long Polling ([GET /updates](https://dev.max.ru/docs-api/methods/GET/updates)), либо из поля `chat_id` / `recipient_id` в событии Home Assistant `max_notify_received`. Подробнее — [документация Max](https://dev.max.ru/docs-api).
+- **User ID и Chat ID:** например бот [GetMyID](https://max.ru/id251603503331_1_bot) в Max (по пересланному сообщению). Список чатов через `GET /chats` с июня 2026 **недоступен** — `chat_id` группы/канала берут из событий (`bot_added`, `message_created` и т.п.) при WebHook ([POST /subscriptions](https://dev.max.ru/docs-api/methods/POST/subscriptions)) или Long Polling ([GET /updates](https://dev.max.ru/docs-api/methods/GET/updates)), либо из поля `chat_id` / `recipient_id` в событии Home Assistant `max_notify_received`. Подробнее — [документация Max](https://dev.max.ru/docs-api).
 
 ---
 
